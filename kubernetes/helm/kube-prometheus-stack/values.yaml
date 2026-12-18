@@ -1,0 +1,74 @@
+# prometheus-community/kube-prometheus-stack
+fullnameOverride: kube-prometheus-stack
+
+prometheus:
+  prometheusSpec:
+    retention: 15d
+    # On-prem Alloy agents push host + security metrics here (via Gateway, basic auth)
+    enableRemoteWriteReceiver: true
+    # Pick up ServiceMonitors / PodMonitors / PrometheusRules from every namespace
+    ruleSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 30Gi
+
+alertmanager:
+  config:
+    route:
+      receiver: default
+      group_by: [alertname, severity]
+      routes:
+        - matchers: ['severity="critical"']
+          receiver: pager
+        - matchers: ['team="security"']
+          receiver: security
+    receivers:
+      - name: default
+      # Wire these to PagerDuty / Slack / email in your environment.
+      - name: pager
+      - name: security
+
+grafana:
+  adminPassword: ""          # generated; real logins go through Keycloak
+  envFromSecret: grafana-oidc   # GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET (scripts/bootstrap.sh)
+  grafana.ini:
+    server:
+      root_url: https://grafana.platform.internal
+    auth:
+      disable_login_form: true
+      oauth_auto_login: true
+    auth.basic:
+      enabled: false
+    auth.generic_oauth:
+      enabled: true
+      name: Platform SSO
+      client_id: grafana
+      scopes: openid profile email
+      use_pkce: true
+      # Browser goes through the Gateway; server-to-server calls stay in-cluster.
+      auth_url: https://sso.platform.internal/realms/platform/protocol/openid-connect/auth
+      token_url: http://keycloak-service.keycloak.svc:8080/realms/platform/protocol/openid-connect/token
+      api_url: http://keycloak-service.keycloak.svc:8080/realms/platform/protocol/openid-connect/userinfo
+      signout_redirect_url: https://sso.platform.internal/realms/platform/protocol/openid-connect/logout
+      login_attribute_path: preferred_username
+      groups_attribute_path: groups
+      role_attribute_path: "contains(groups[*], 'sre') && 'Admin' || contains(groups[*], 'k8s-developers') && 'Editor' || 'Viewer'"
+      role_attribute_strict: true
+      allow_assign_grafana_admin: true
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      searchNamespace: ALL
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      url: http://loki.observability.svc:3100
+      access: proxy

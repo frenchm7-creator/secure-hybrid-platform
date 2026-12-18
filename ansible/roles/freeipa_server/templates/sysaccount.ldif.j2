@@ -1,0 +1,8 @@
+dn: uid={{ item.uid }},cn=sysaccounts,cn=etc,{{ ipa_base_dn }}
+changetype: add
+objectclass: account
+objectclass: simplesecurityobject
+uid: {{ item.uid }}
+userPassword: {{ item.password }}
+passwordExpirationTime: 20380119031407Z
+nsIdleTimeout: 0

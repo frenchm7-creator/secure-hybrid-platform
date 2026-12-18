@@ -1,0 +1,12 @@
+---
+alloy_config_path: /etc/alloy/config.alloy
+alloy_http_listen: 127.0.0.1:12345
+alloy_extra_labels:
+  site: onprem
+  env: "{{ env_name | default('dev') }}"
+
+# Which log sources this host has (auto-detected from inventory groups).
+alloy_collect_radius: "{{ 'vpn_gateways' in group_names }}"
+alloy_collect_openvpn: "{{ 'vpn_gateways' in group_names }}"
+alloy_collect_dirsrv: "{{ 'idm_servers' in group_names }}"
+alloy_dirsrv_access_log: "/var/log/dirsrv/slapd-{{ ipa_realm | replace('.', '-') }}/access"

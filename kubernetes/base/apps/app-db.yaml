@@ -1,0 +1,35 @@
+---
+# Application database. No static app credentials exist: Vault's database
+# secrets engine mints a short-lived Postgres role per pod (1h TTL).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: app-db
+  namespace: apps
+spec:
+  instances: 2
+  storage:
+    size: 5Gi
+  monitoring:
+    enablePodMonitor: true
+  bootstrap:
+    initdb:
+      database: app
+      owner: app
+      postInitApplicationSQL:
+        - CREATE TABLE IF NOT EXISTS orders (id BIGSERIAL PRIMARY KEY, sku TEXT NOT NULL, quantity INT NOT NULL CHECK (quantity > 0), created_by TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now())
+        - ALTER TABLE orders OWNER TO app
+        - CREATE ROLE orders_rw NOLOGIN
+        - GRANT USAGE ON SCHEMA public TO orders_rw
+        - GRANT SELECT, INSERT ON orders TO orders_rw
+        - GRANT USAGE ON SEQUENCE orders_id_seq TO orders_rw
+  managed:
+    roles:
+      # Vault's root credential for this DB. Vault rotates it immediately
+      # (vault write -f database/rotate-root/app-db), so no human knows it.
+      - name: vault_admin
+        ensure: present
+        login: true
+        superuser: true
+        passwordSecret:
+          name: app-db-vault-admin

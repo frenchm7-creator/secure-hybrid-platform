@@ -1,0 +1,6 @@
+---
+ansible_pull_repo: https://github.com/CHANGE-ME/secure-hybrid-platform.git
+ansible_pull_branch: main
+ansible_pull_playbook: ansible/site.yml
+ansible_pull_interval: 30min
+ansible_pull_vault_password_file: /etc/ansible/.vault-pass

@@ -1,0 +1,12 @@
+---
+# Copy to vault.yml, fill in, then: ansible-vault encrypt group_vars/all/vault.yml
+# Never commit the unencrypted file (it is in .gitignore).
+vault_ipa_admin_password: "CHANGE-ME"
+vault_ipa_ds_password: "CHANGE-ME"
+vault_ldap_freeradius_password: "CHANGE-ME"
+vault_ldap_keycloak_password: "CHANGE-ME"
+vault_radius_client_secret: "CHANGE-ME-long-random"
+vault_telemetry_password: "CHANGE-ME"
+# From `terraform output -raw vpn_tunnel1_psk` / vpn_tunnel2_psk
+vault_aws_tunnel1_psk: "CHANGE-ME"
+vault_aws_tunnel2_psk: "CHANGE-ME"

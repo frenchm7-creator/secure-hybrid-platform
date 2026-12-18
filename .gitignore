@@ -1,0 +1,28 @@
+# Secrets - never commit
+.secrets/
+*.pem
+*.key
+!**/templates/**
+ansible/group_vars/all/vault.yml
+ansible/inventory/hosts.yml
+terraform/envs/*/backend.hcl
+terraform/envs/*/terraform.tfvars
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+crash.log
+
+# Tooling
+ansible/collections/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
+.DS_Store
+
+# Lab
+lab/.vagrant/
+lab/.ssh-config
+lab/.client/

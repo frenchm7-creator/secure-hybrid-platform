@@ -1,0 +1,58 @@
+---
+# Drift correction: the controller re-applies the repo every 30 minutes.
+# Results land in the journal -> Loki, so failed runs are visible in Grafana.
+- name: Install ansible-core and git
+  ansible.builtin.dnf:
+    name:
+      - ansible-core
+      - git
+    state: present
+
+- name: Install ansible-pull service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/ansible-pull.service
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Converge host configuration from git (ansible-pull)
+      Wants=network-online.target
+      After=network-online.target
+
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/bin/ansible-pull \
+        --url {{ ansible_pull_repo }} \
+        --checkout {{ ansible_pull_branch }} \
+        --directory /var/lib/ansible-pull \
+        --vault-password-file {{ ansible_pull_vault_password_file }} \
+        --only-if-changed \
+        {{ ansible_pull_playbook }}
+      SyslogIdentifier=ansible-pull
+
+- name: Install ansible-pull timer
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/ansible-pull.timer
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Run ansible-pull every {{ ansible_pull_interval }}
+
+      [Timer]
+      OnBootSec=5min
+      OnUnitActiveSec={{ ansible_pull_interval }}
+      RandomizedDelaySec=120
+      Persistent=true
+
+      [Install]
+      WantedBy=timers.target
+
+- name: Enable timer
+  ansible.builtin.systemd_service:
+    name: ansible-pull.timer
+    enabled: true
+    state: started
+    daemon_reload: true

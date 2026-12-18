@@ -1,0 +1,60 @@
+# On-prem lab: two Rocky Linux 9 VMs standing in for the on-prem RHEL hosts.
+# They are configured by the SAME Ansible roles used in production
+# (`make lab-provision`), with lab-only overrides in lab-vars.yml.
+#
+#   idm1  192.168.56.10  FreeIPA (LDAP, Kerberos, CA), Alloy
+#   vpn1  192.168.56.20  FreeRADIUS + OpenVPN gateway, Alloy
+#   host  192.168.56.1   your laptop: runs the k3d "cloud" (make local-up)
+#
+# 192.168.56.0/24 is used because VirtualBox only allows host-only networks in
+# 192.168.56.0/21 by default. Needs an x86_64 host (no Apple-silicon box).
+
+BOX = ENV.fetch("LAB_BOX", "generic/rocky9")
+NET = "192.168.56"
+
+HOSTS = {
+  "idm1" => { ip: "#{NET}.10", memory: 3072, cpus: 2 },
+  "vpn1" => { ip: "#{NET}.20", memory: 1536, cpus: 1 },
+}
+
+HOSTS_FILE = <<~EOS
+  #{NET}.10 idm1.corp.example.com idm1
+  #{NET}.20 vpn1.corp.example.com vpn1
+  #{NET}.1 sso.platform.internal api.platform.internal grafana.platform.internal vault.platform.internal loki.platform.internal prometheus.platform.internal
+EOS
+
+Vagrant.configure("2") do |config|
+  config.vm.box = BOX
+  config.vm.box_check_update = false
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  HOSTS.each do |name, spec|
+    config.vm.define name do |node|
+      node.vm.hostname = "#{name}.corp.example.com"
+      node.vm.network "private_network", ip: spec[:ip]
+
+      node.vm.provider :virtualbox do |vb|
+        vb.name = "shp-#{name}"
+        vb.memory = spec[:memory]
+        vb.cpus = spec[:cpus]
+      end
+
+      node.vm.provider :libvirt do |lv|
+        lv.memory = spec[:memory]
+        lv.cpus = spec[:cpus]
+      end
+
+      # FreeIPA refuses to install if the host's FQDN resolves to loopback,
+      # and there is no lab DNS server, so write /etc/hosts explicitly.
+      node.vm.provision "shell", inline: <<~SH
+        set -e
+        sed -i -e '/corp\\.example\\.com/d' -e '/platform\\.internal/d' -e '/\\b#{name}\\b/d' /etc/hosts
+        cat >> /etc/hosts <<'EOF'
+        #{HOSTS_FILE}
+        EOF
+        sed -i 's/^[[:space:]]*//' /etc/hosts
+        hostnamectl set-hostname #{name}.corp.example.com
+      SH
+    end
+  end
+end

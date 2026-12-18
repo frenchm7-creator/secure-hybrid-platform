@@ -1,0 +1,63 @@
+---
+# ---------------------------------------------------------------------------
+# Identity
+# ---------------------------------------------------------------------------
+ipa_domain: corp.example.com
+ipa_realm: CORP.EXAMPLE.COM
+ipa_server_fqdn: idm1.corp.example.com
+ipa_server_ip: 10.10.0.10
+# FreeIPA-integrated DNS (and DNS updates from enrolled clients).
+ipa_setup_dns: true
+ipa_base_dn: "dc={{ ipa_domain.split('.') | join(',dc=') }}"
+ipa_users_dn: "cn=users,cn=accounts,{{ ipa_base_dn }}"
+ipa_groups_dn: "cn=groups,cn=accounts,{{ ipa_base_dn }}"
+
+# LDAP groups that drive access everywhere (VPN, SSH, Kubernetes, Grafana, Vault)
+ipa_groups:
+  - name: vpn-users
+    description: Allowed to connect to the OpenVPN gateway
+  - name: sre
+    description: Site reliability engineers (admin on hosts, k8s, Vault, Grafana)
+  - name: k8s-admins
+    description: cluster-admin in Kubernetes
+  - name: k8s-developers
+    description: Namespace-scoped edit in Kubernetes
+  - name: app-orders-read
+    description: Read orders through the API
+  - name: app-orders-write
+    description: Create orders through the API
+
+# Service accounts that bind to LDAP (read-only, created under cn=sysaccounts)
+ipa_sysaccounts:
+  - uid: freeradius
+    password: "{{ vault_ldap_freeradius_password }}"
+  - uid: keycloak
+    password: "{{ vault_ldap_keycloak_password }}"
+
+# ---------------------------------------------------------------------------
+# Networks
+# ---------------------------------------------------------------------------
+onprem_lan_cidr: 10.10.0.0/16
+cloud_vpc_cidr: 10.20.0.0/16
+openvpn_network: 10.8.0.0
+openvpn_netmask: 255.255.255.0
+
+# ---------------------------------------------------------------------------
+# Observability endpoints (published by the cloud Gateway, internal NLB)
+# ---------------------------------------------------------------------------
+loki_push_url: https://loki.platform.internal/loki/api/v1/push
+prometheus_remote_write_url: https://prometheus.platform.internal/api/v1/write
+telemetry_basic_auth_user: onprem-agent
+telemetry_basic_auth_password: "{{ vault_telemetry_password }}"
+
+# Vault PKI root, exported by scripts/vault-configure.sh. Installed into the
+# system trust store so Alloy/curl/kubectl trust *.platform.internal.
+platform_root_ca_file: "{{ playbook_dir }}/../.secrets/platform-root-ca.crt"
+
+# ---------------------------------------------------------------------------
+# Hardening knobs
+# ---------------------------------------------------------------------------
+crypto_policy: DEFAULT
+ssh_allow_groups:
+  - sre
+  - admins

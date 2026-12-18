@@ -1,0 +1,31 @@
+---
+- name: Validate and restart sshd
+  ansible.builtin.command: /usr/sbin/sshd -t
+  changed_when: false
+  notify: Restart sshd
+
+- name: Restart sshd
+  ansible.builtin.systemd_service:
+    name: sshd
+    state: restarted
+
+- name: Rebuild trust store
+  ansible.builtin.command: update-ca-trust extract
+  changed_when: true
+
+# The ruleset ends with "-e 2" (immutable). Once loaded, changes only apply
+# after a reboot, which is the point: an attacker with root cannot quietly
+# switch auditing off.
+- name: Load audit rules
+  ansible.builtin.command: augenrules --load
+  register: augenrules_result
+  changed_when: true
+  failed_when:
+    - augenrules_result.rc != 0
+    - "'immutable' not in (augenrules_result.stderr + augenrules_result.stdout)"
+  notify: Warn audit reboot
+
+- name: Warn audit reboot
+  ansible.builtin.debug:
+    msg: "Audit rules are immutable until reboot; reboot {{ inventory_hostname }} to apply the new ruleset."
+  when: "'immutable' in (augenrules_result.stderr + augenrules_result.stdout)"

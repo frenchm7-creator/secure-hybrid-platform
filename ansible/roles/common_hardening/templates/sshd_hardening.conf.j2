@@ -1,0 +1,20 @@
+# {{ ansible_managed }}
+# Loaded before the distro defaults (00- prefix), so these values win.
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+# Kerberos tickets from FreeIPA (kinit) work for SSH single sign-on.
+GSSAPIAuthentication yes
+GSSAPICleanupCredentials yes
+MaxAuthTries 3
+LoginGraceTime 30
+ClientAliveInterval 300
+ClientAliveCountMax 2
+X11Forwarding no
+AllowAgentForwarding no
+AllowTcpForwarding no
+PermitEmptyPasswords no
+Banner /etc/issue.net
+LogLevel VERBOSE
+AllowGroups {{ ssh_allow_groups | join(' ') }}

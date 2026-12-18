@@ -1,0 +1,160 @@
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: platform-security
+  namespace: observability
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: identity.rules
+      rules:
+        - record: radius:auth_failures:rate5m
+          expr: sum by (instance) (rate(radius_auth_events_total{result="failure"}[5m]))
+        - record: radius:auth_success_ratio:rate30m
+          expr: |
+            sum(rate(radius_auth_events_total{result="success"}[30m]))
+            /
+            clamp_min(sum(rate(radius_auth_events_total[30m])), 1e-9)
+        - record: ldap:operations:rate5m
+          expr: sum by (instance, ldap_op) (rate(ldap_operations_total[5m]))
+
+        - alert: RadiusAuthFailureSpike
+          expr: sum(increase(radius_auth_events_total{result="failure"}[5m])) > 20
+          for: 2m
+          labels:
+            severity: warning
+            team: security
+          annotations:
+            summary: More than 20 failed VPN logins in 5 minutes
+            description: Possible password spraying against the VPN. Check per-user breakdown in Loki (job="freeradius").
+            runbook_url: https://github.com/CHANGE-ME/secure-hybrid-platform/blob/main/docs/runbook.md#radius-auth-failures
+
+        - alert: RadiusNoSuccessfulLogins
+          expr: |
+            sum(increase(radius_auth_events_total[30m])) > 5
+            and
+            sum(increase(radius_auth_events_total{result="success"}[30m])) == 0
+          for: 10m
+          labels:
+            severity: critical
+            team: sre
+          annotations:
+            summary: Every VPN login is failing
+            description: FreeRADIUS cannot validate users. Usually LDAP bind credentials, CA trust, or FreeIPA down.
+            runbook_url: https://github.com/CHANGE-ME/secure-hybrid-platform/blob/main/docs/runbook.md#vpn-logins-all-failing
+
+        - alert: LdapInvalidCredentialBurst
+          expr: sum by (instance) (increase(ldap_invalid_credentials_total[5m])) > 25
+          for: 2m
+          labels:
+            severity: warning
+            team: security
+          annotations:
+            summary: Burst of failed LDAP binds (err=49) on {{ $labels.instance }}
+            description: Brute force or a service account with a stale password (Keycloak/FreeRADIUS).
+
+        - alert: LdapQueryRateAnomaly
+          expr: |
+            sum by (instance) (rate(ldap_operations_total{ldap_op="SRCH"}[5m]))
+            > 5 * sum by (instance) (rate(ldap_operations_total{ldap_op="SRCH"}[1h] offset 1d))
+            and sum by (instance) (rate(ldap_operations_total{ldap_op="SRCH"}[5m])) > 10
+          for: 10m
+          labels:
+            severity: info
+            team: security
+          annotations:
+            summary: LDAP search rate is 5x the same time yesterday
+            description: Possible directory enumeration or a misbehaving client.
+
+    - name: host.rules
+      rules:
+        - alert: SELinuxDenials
+          expr: sum by (instance, comm, tclass) (increase(selinux_avc_denials_total[15m])) > 0
+          labels:
+            severity: warning
+            team: sre
+          annotations:
+            summary: SELinux denied {{ $labels.comm }} ({{ $labels.tclass }}) on {{ $labels.instance }}
+            description: Run `ausearch -m AVC -c {{ $labels.comm }} -ts recent | audit2why`. Never fix by setting permissive.
+            runbook_url: https://github.com/CHANGE-ME/secure-hybrid-platform/blob/main/docs/runbook.md#selinux-denials
+
+        - alert: OnPremAgentDown
+          expr: absent_over_time(up{job="onprem-host"}[10m]) or up{job="onprem-host"} == 0
+          for: 5m
+          labels:
+            severity: critical
+            team: sre
+          annotations:
+            summary: No telemetry from on-prem host(s)
+            description: Alloy stopped, IPsec tunnel down, or Gateway rejecting pushes.
+
+        - alert: CriticalHostServiceDown
+          expr: node_systemd_unit_state{state="active", name=~"(sssd|auditd|radiusd|openvpn-server@server|ipsec|dirsrv@.*|krb5kdc)\\.service"} == 0
+          for: 2m
+          labels:
+            severity: critical
+            team: sre
+          annotations:
+            summary: "{{ $labels.name }} is not active on {{ $labels.instance }}"
+
+    - name: platform.rules
+      rules:
+        - alert: VaultSealed
+          expr: vault_core_unsealed == 0
+          for: 1m
+          labels:
+            severity: critical
+            team: sre
+          annotations:
+            summary: Vault pod {{ $labels.pod }} is sealed
+            description: Workloads cannot get new credentials. Check KMS access (IRSA) and pod logs.
+            runbook_url: https://github.com/CHANGE-ME/secure-hybrid-platform/blob/main/docs/runbook.md#vault-sealed
+
+        - alert: VaultLeaderLost
+          expr: max(vault_core_active) == 0
+          for: 2m
+          labels:
+            severity: critical
+            team: sre
+          annotations:
+            summary: No active Vault node
+
+        - alert: KeycloakDown
+          expr: sum(up{namespace="keycloak", job=~".*keycloak.*"}) == 0
+          for: 3m
+          labels:
+            severity: critical
+            team: sre
+          annotations:
+            summary: Keycloak is down - SSO, kubectl OIDC and API auth are affected
+
+        - alert: KeycloakLoginErrorsHigh
+          expr: sum(increase(keycloak_user_events_total{event="login", error!=""}[5m])) > 5
+          for: 1m
+          labels:
+            severity: warning
+            team: security
+          annotations:
+            summary: More than 5 failed SSO logins in 5 minutes
+            description: Guessing or a locked-out user. Keycloak brute-force protection disables the account temporarily after 5 failures.
+
+        - alert: CertificateExpiringSoon
+          expr: certmanager_certificate_expiration_timestamp_seconds - time() < 86400 * 2
+          for: 10m
+          labels:
+            severity: warning
+            team: sre
+          annotations:
+            summary: Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in < 48h and has not renewed
+
+        - alert: NetworkPolicyDeniedSpike
+          expr: sum(rate(network_policy_drop_count_total[5m])) > 5
+          for: 10m
+          labels:
+            severity: info
+            team: sre
+          annotations:
+            summary: NetworkPolicy drops are elevated (VPC CNI network policy agent)
+            description: A new dependency was added without a policy, or something is probing laterally.

@@ -1,0 +1,60 @@
+---
+- name: Install IPA client
+  ansible.builtin.dnf:
+    name:
+      - ipa-client
+      - sssd
+      - oddjob-mkhomedir
+    state: present
+
+- name: Enroll host into FreeIPA (configures sssd, Kerberos, certmonger)
+  ansible.builtin.command: >-
+    ipa-client-install --unattended
+    --domain {{ ipa_domain }}
+    --realm {{ ipa_realm }}
+    --server {{ ipa_server_fqdn }}
+    --principal admin
+    --password {{ vault_ipa_admin_password }}
+    --mkhomedir
+    {{ '--enable-dns-updates' if ipa_setup_dns | default(true) else '' }}
+  args:
+    creates: /etc/ipa/default.conf
+  no_log: true
+
+- name: Install sssd hardening drop-in
+  ansible.builtin.copy:
+    dest: /etc/sssd/conf.d/90-hardening.conf
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      # Managed by Ansible (sssd_client)
+      [pam]
+      # Cached credentials expire after 1 day offline
+      offline_credentials_expiration = 1
+      offline_failed_login_attempts = 3
+      offline_failed_login_delay = 5
+
+      [domain/{{ ipa_domain }}]
+      # Honour FreeIPA HBAC rules for every PAM service
+      access_provider = ipa
+      cache_credentials = True
+      ldap_tls_reqcert = demand
+  notify: Restart sssd
+
+- name: Read current authselect profile
+  ansible.builtin.command: authselect current --raw
+  register: authselect_current
+  changed_when: false
+  failed_when: false
+
+- name: Enable sssd profile with faillock and mkhomedir
+  ansible.builtin.command: authselect select sssd with-faillock with-mkhomedir --force
+  when: "'with-faillock' not in authselect_current.stdout"
+  changed_when: true
+
+- name: Enable oddjobd (home directory creation)
+  ansible.builtin.systemd_service:
+    name: oddjobd
+    enabled: true
+    state: started

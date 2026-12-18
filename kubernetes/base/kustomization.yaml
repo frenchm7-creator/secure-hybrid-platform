@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Helm-installed components (operators, Vault, observability) are installed by
+# scripts/bootstrap.sh with values from kubernetes/helm/. This kustomization
+# holds everything we own on top of them.
+resources:
+  - namespaces.yaml
+  - rbac/oidc-rbac.yaml
+  - cert-manager/issuers.yaml
+  - vault/tls-certificate.yaml
+  - gateway/gateway.yaml
+  - gateway/routes.yaml
+  - gateway/security-policies.yaml
+  - network-policies/baseline.yaml
+  - network-policies/apps.yaml
+  - network-policies/keycloak.yaml
+  - network-policies/vault.yaml
+  - network-policies/observability.yaml
+  - keycloak/keycloak.yaml
+  - keycloak/realm-import.yaml
+  - apps/app-db.yaml
+  - apps/orders.yaml
+  - apps/inventory.yaml
+  - observability/security-alerts.yaml
+  - observability/slo-rules.yaml
+  - observability/loki-rules.yaml
+  - observability/dashboard-platform.yaml

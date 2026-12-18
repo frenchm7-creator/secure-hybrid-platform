@@ -1,0 +1,41 @@
+# Laptop profile (fits an 8 GB machine): short retention, small volumes, and
+# no scrape jobs for control-plane parts that k3s doesn't expose anyway.
+prometheus:
+  prometheusSpec:
+    retention: 2d
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 1Gi
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          resources:
+            requests:
+              storage: 5Gi
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests:
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+
+grafana:
+  resources:
+    requests:
+      memory: 128Mi
+    limits:
+      memory: 384Mi
+
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false

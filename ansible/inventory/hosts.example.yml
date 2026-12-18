@@ -1,0 +1,25 @@
+---
+# Copy to hosts.yml and adjust. All hosts are RHEL 9.x (or Rocky/Alma 9).
+all:
+  children:
+    idm_servers:
+      hosts:
+        idm1.corp.example.com:
+          ansible_host: 10.10.0.10
+    vpn_gateways:
+      hosts:
+        vpn1.corp.example.com:
+          ansible_host: 10.10.0.20
+          # Interface facing the LAN / IPsec tunnel (firewalld egress zone)
+          lan_interface: eth1
+    ipsec_gateways:
+      hosts:
+        vpn1.corp.example.com:
+    ansible_controllers:
+      hosts:
+        idm1.corp.example.com:
+    # Every enrolled host gets sssd + hardening + telemetry
+    rhel_hosts:
+      children:
+        idm_servers:
+        vpn_gateways:

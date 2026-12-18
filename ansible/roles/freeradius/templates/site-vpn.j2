@@ -1,0 +1,37 @@
+# {{ ansible_managed }}
+# Loopback-only virtual server used by the OpenVPN gateway (via pam_radius).
+server vpn {
+	listen {
+		type = auth
+		ipaddr = 127.0.0.1
+		port = 1812
+		limit {
+			max_connections = 16
+			lifetime = 0
+			idle_timeout = 30
+		}
+	}
+
+	authorize {
+		filter_username
+		preprocess
+		ldap
+		if ((ok || updated) && User-Password) {
+			update control {
+				&Auth-Type := LDAP
+			}
+		}
+	}
+
+	authenticate {
+		Auth-Type LDAP {
+			ldap
+		}
+	}
+
+	post-auth {
+		Post-Auth-Type REJECT {
+			attr_filter.access_reject
+		}
+	}
+}

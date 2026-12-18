@@ -1,0 +1,206 @@
+// {{ ansible_managed }}
+// Grafana Alloy: host metrics + security logs -> Prometheus (remote_write) and Loki.
+// Security signals are turned into counters at the edge so alerting works in
+// Prometheus even if Loki is degraded:
+//   selinux_avc_denials_total{comm,tclass}
+//   radius_auth_events_total{result}
+//   ldap_operations_total{ldap_op}
+//   ldap_invalid_credentials_total
+
+// ---------------------------------------------------------------- outputs ---
+local.file "telemetry_password" {
+  filename  = sys.env("TELEMETRY_PASSWORD_FILE")
+  is_secret = true
+}
+
+prometheus.remote_write "default" {
+  endpoint {
+    url = "{{ prometheus_remote_write_url }}"
+    basic_auth {
+      username = "{{ telemetry_basic_auth_user }}"
+      password = local.file.telemetry_password.content
+    }
+    tls_config {
+      ca_file = "/etc/pki/tls/certs/ca-bundle.crt"
+    }
+  }
+  external_labels = {
+    instance = constants.hostname,
+{% for k, v in alloy_extra_labels.items() %}
+    {{ k }} = "{{ v }}",
+{% endfor %}
+  }
+}
+
+loki.write "default" {
+  endpoint {
+    url = "{{ loki_push_url }}"
+    basic_auth {
+      username = "{{ telemetry_basic_auth_user }}"
+      password = local.file.telemetry_password.content
+    }
+    tls_config {
+      ca_file = "/etc/pki/tls/certs/ca-bundle.crt"
+    }
+  }
+  external_labels = {
+    host = constants.hostname,
+{% for k, v in alloy_extra_labels.items() %}
+    {{ k }} = "{{ v }}",
+{% endfor %}
+  }
+}
+
+// ---------------------------------------------------------------- metrics ---
+prometheus.exporter.unix "host" {
+  set_collectors = ["cpu", "diskstats", "filesystem", "loadavg", "meminfo", "netdev", "systemd", "time", "uname", "pressure"]
+  systemd {
+    unit_include = "(sshd|sssd|auditd|radiusd|openvpn-server@.*|ipsec|ipa|dirsrv@.*|krb5kdc|httpd|alloy)\\.service"
+  }
+}
+
+prometheus.exporter.self "alloy" { }
+
+prometheus.scrape "host" {
+  targets         = array.concat(prometheus.exporter.unix.host.targets, prometheus.exporter.self.alloy.targets)
+  forward_to      = [prometheus.remote_write.default.receiver]
+  scrape_interval = "30s"
+  job_name        = "onprem-host"
+}
+
+// ------------------------------------------------------------------- logs ---
+// journald: sshd, sssd, sudo, kernel, firewalld rejects
+loki.source.journal "system" {
+  forward_to    = [loki.write.default.receiver]
+  relabel_rules = loki.relabel.journal.rules
+  labels        = { job = "journal" }
+}
+
+loki.relabel "journal" {
+  forward_to = []
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+}
+
+// auditd -> SELinux AVC denials
+local.file_match "audit" {
+  path_targets = [{"__path__" = "/var/log/audit/audit.log", "job" = "auditd"}]
+}
+
+loki.source.file "audit" {
+  targets    = local.file_match.audit.targets
+  forward_to = [loki.process.audit.receiver]
+}
+
+loki.process "audit" {
+  stage.regex {
+    expression = "type=(?P<audit_type>[A-Z_]+) msg=audit"
+  }
+  stage.regex {
+    expression = "avc:\\s+denied\\s+\\{ (?P<perm>[^}]+) \\} for .*comm=\"(?P<comm>[^\"]+)\".*tclass=(?P<tclass>\\S+)"
+  }
+  stage.labels {
+    values = { audit_type = "", comm = "", tclass = "" }
+  }
+  stage.metrics {
+    metric.counter {
+      name        = "selinux_avc_denials_total"
+      description = "SELinux AVC denials seen in audit.log"
+      source      = "tclass"
+      action      = "inc"
+      prefix      = ""
+    }
+  }
+  forward_to = [loki.write.default.receiver]
+}
+
+{% if alloy_collect_radius %}
+// FreeRADIUS auth results (usernames stay in the log line, never in metric labels)
+local.file_match "radius" {
+  path_targets = [{"__path__" = "/var/log/radius/radius.log", "job" = "freeradius"}]
+}
+
+loki.source.file "radius" {
+  targets    = local.file_match.radius.targets
+  forward_to = [loki.process.radius.receiver]
+}
+
+loki.process "radius" {
+  stage.regex {
+    expression = "Auth: \\(\\d+\\) (?P<result_raw>Login OK|Login incorrect|Invalid user)"
+  }
+  stage.template {
+    source   = "result"
+    template = "{{ '{{' }} if eq .result_raw \"Login OK\" {{ '}}' }}success{{ '{{' }} else if .result_raw {{ '}}' }}failure{{ '{{' }} end {{ '}}' }}"
+  }
+  stage.labels {
+    values = { result = "" }
+  }
+  stage.metrics {
+    metric.counter {
+      name        = "radius_auth_events_total"
+      description = "RADIUS authentication results"
+      source      = "result_raw"
+      action      = "inc"
+      prefix      = ""
+    }
+  }
+  forward_to = [loki.write.default.receiver]
+}
+{% endif %}
+
+{% if alloy_collect_openvpn %}
+loki.source.journal "openvpn" {
+  forward_to = [loki.write.default.receiver]
+  matches    = "_SYSTEMD_UNIT=openvpn-server@server.service"
+  labels     = { job = "openvpn" }
+}
+{% endif %}
+
+{% if alloy_collect_dirsrv %}
+// 389-ds (FreeIPA LDAP) access log: operation mix and failed binds (err=49)
+local.file_match "dirsrv" {
+  path_targets = [{"__path__" = "{{ alloy_dirsrv_access_log }}", "job" = "dirsrv-access"}]
+}
+
+loki.source.file "dirsrv" {
+  targets    = local.file_match.dirsrv.targets
+  forward_to = [loki.process.dirsrv.receiver]
+}
+
+loki.process "dirsrv" {
+  stage.regex {
+    expression = " op=\\d+ (?P<ldap_op>BIND|SRCH|MOD|ADD|DEL|MODRDN|EXT|UNBIND)"
+  }
+  stage.regex {
+    expression = "RESULT err=(?P<ldap_err>\\d+)"
+  }
+  stage.labels {
+    values = { ldap_op = "" }
+  }
+  stage.metrics {
+    metric.counter {
+      name        = "ldap_operations_total"
+      description = "LDAP operations by type"
+      source      = "ldap_op"
+      action      = "inc"
+      prefix      = ""
+    }
+    metric.counter {
+      name        = "ldap_invalid_credentials_total"
+      description = "LDAP binds rejected with err=49"
+      source      = "ldap_err"
+      value       = "49"
+      action      = "inc"
+      prefix      = ""
+    }
+  }
+  forward_to = [loki.write.default.receiver]
+}
+{% endif %}

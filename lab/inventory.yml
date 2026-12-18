@@ -1,0 +1,23 @@
+---
+# Lab inventory. SSH details come from `vagrant ssh-config` (make lab-up writes it).
+all:
+  vars:
+    ansible_user: vagrant
+    ansible_ssh_common_args: "-F {{ inventory_dir }}/.ssh-config"
+  children:
+    idm_servers:
+      hosts:
+        idm1:
+    vpn_gateways:
+      hosts:
+        vpn1:
+          lan_interface: eth1
+    # Not part of the lab: there is no AWS tunnel, and the controller is your laptop.
+    ipsec_gateways:
+      hosts: {}
+    ansible_controllers:
+      hosts: {}
+    rhel_hosts:
+      children:
+        idm_servers:
+        vpn_gateways:

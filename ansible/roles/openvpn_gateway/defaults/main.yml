@@ -1,0 +1,36 @@
+---
+openvpn_port: 1194
+openvpn_proto: udp
+openvpn_cert: /etc/pki/tls/certs/openvpn-server.crt
+openvpn_key: /etc/pki/tls/private/openvpn-server.key
+openvpn_ca: /etc/ipa/ca.crt
+
+# false: identity = RADIUS (LDAP password + FreeIPA OTP) and the tls-crypt key
+#        acts as a pre-auth gate.
+# true:  additionally require a per-device certificate issued by FreeIPA.
+openvpn_require_client_cert: false
+
+# Session tokens avoid OTP re-prompts on TLS renegotiation (8h).
+openvpn_auth_token_lifetime: 28800
+
+openvpn_radius_secret: "{{ vault_radius_client_secret }}"
+
+# firewalld zones where UDP 1194 is open (the internet-facing interface).
+openvpn_listen_zones:
+  - public
+
+# Routes pushed to clients: on-prem LAN + cloud VPC
+openvpn_push_routes:
+  - { network: 10.10.0.0, netmask: 255.255.0.0 }
+  - { network: 10.20.0.0, netmask: 255.255.0.0 }
+
+# Zero-trust egress: VPN clients may reach ONLY these destinations.
+openvpn_egress_zone: internal
+openvpn_allowed_destinations:
+  - { cidr: "{{ ipa_server_ip }}/32", port: 53, proto: udp }      # DNS
+  - { cidr: "{{ ipa_server_ip }}/32", port: 53, proto: tcp }
+  - { cidr: "{{ ipa_server_ip }}/32", port: 88, proto: tcp }      # Kerberos
+  - { cidr: "{{ ipa_server_ip }}/32", port: 88, proto: udp }
+  - { cidr: "{{ ipa_server_ip }}/32", port: 443, proto: tcp }     # IPA web UI
+  - { cidr: "{{ onprem_lan_cidr }}", port: 22, proto: tcp }       # SSH (HBAC still applies)
+  - { cidr: "{{ cloud_vpc_cidr }}", port: 443, proto: tcp }       # k8s API, Gateway (SSO, Grafana, Vault)

@@ -1,0 +1,15 @@
+---
+# Lab overrides, passed as extra vars (-e @lab/lab-vars.yml) so they win over
+# ansible/group_vars. Everything not listed here is the production config.
+env_name: lab
+ipa_server_ip: 192.168.56.10
+onprem_lan_cidr: 192.168.56.0/24
+# No lab DNS server: hosts resolve each other through /etc/hosts (Vagrantfile).
+ipa_setup_dns: false
+# Keep Vagrant's own SSH access working after sshd is hardened.
+ssh_allow_groups: [sre, admins, vagrant]
+# Your laptop reaches the gateway over the host-only network, which Ansible
+# places in the "internal" zone, so OpenVPN must listen there too.
+openvpn_listen_zones: [public, internal]
+# The laptop is already on the lab LAN; push no routes, only DNS.
+openvpn_push_routes: []

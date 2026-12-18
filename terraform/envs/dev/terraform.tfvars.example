@@ -1,0 +1,10 @@
+project          = "shp"
+environment      = "dev"
+region           = "us-east-1"
+azs              = ["us-east-1a", "us-east-1b", "us-east-1c"]
+vpc_cidr         = "10.20.0.0/16"
+onprem_public_ip = "203.0.113.10"
+onprem_cidrs     = ["10.10.0.0/16", "10.8.0.0/24"]
+
+# Second apply, once Keycloak is reachable:
+# keycloak_issuer_url = "https://sso.platform.example.com/realms/platform"

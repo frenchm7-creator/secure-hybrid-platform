@@ -1,0 +1,48 @@
+---
+hardening_packages:
+  - audit
+  - aide
+  - chrony
+  - firewalld
+  - policycoreutils-python-utils
+  - setroubleshoot-server
+  - dnf-automatic
+  - rsyslog
+  - sudo
+
+hardening_sysctl:
+  kernel.kptr_restrict: 2
+  kernel.dmesg_restrict: 1
+  kernel.yama.ptrace_scope: 1
+  kernel.unprivileged_bpf_disabled: 1
+  net.core.bpf_jit_harden: 2
+  fs.protected_hardlinks: 1
+  fs.protected_symlinks: 1
+  fs.suid_dumpable: 0
+  net.ipv4.tcp_syncookies: 1
+  net.ipv4.conf.all.accept_redirects: 0
+  net.ipv4.conf.default.accept_redirects: 0
+  net.ipv4.conf.all.send_redirects: 0
+  net.ipv4.conf.default.send_redirects: 0
+  net.ipv4.conf.all.accept_source_route: 0
+  net.ipv4.conf.all.log_martians: 1
+  net.ipv6.conf.all.accept_redirects: 0
+  net.ipv6.conf.all.accept_ra: 0
+
+# Loose reverse-path filtering on VPN gateways (asymmetric routes), strict elsewhere.
+hardening_rp_filter: "{{ 2 if 'vpn_gateways' in group_names else 1 }}"
+
+hardening_disabled_kernel_modules:
+  - cramfs
+  - udf
+  - usb-storage
+  - dccp
+  - sctp
+  - rds
+  - tipc
+
+hardening_firewalld_services:
+  - ssh
+
+hardening_login_banner: |
+  Authorized use only. Activity on this system is logged and monitored.

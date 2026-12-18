@@ -1,0 +1,6 @@
+The fonts in this folder are licensed under the SIL Open Font License 1.1
+(https://openfontlicense.org), distributed via Fontsource (https://fontsource.org):
+
+  Archivo            Copyright The Archivo Project Authors
+  Source Serif 4     Copyright Adobe
+  JetBrains Mono     Copyright The JetBrains Mono Project Authors

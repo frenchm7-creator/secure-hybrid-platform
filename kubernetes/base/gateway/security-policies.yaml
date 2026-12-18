@@ -1,0 +1,101 @@
+---
+# Edge authN/authZ for the orders API: a valid Keycloak JWT AND membership in
+# an orders group. The services validate the token again (defense in depth).
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: orders-jwt
+  namespace: apps
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: orders
+  jwt:
+    providers:
+      - name: keycloak
+        issuer: https://sso.platform.internal/realms/platform
+        audiences: ["orders-api"]
+        remoteJWKS:
+          backendRefs:
+            - group: ""
+              kind: Service
+              name: keycloak-service
+              namespace: keycloak
+              port: 8080
+          uri: http://keycloak-service.keycloak.svc.cluster.local:8080/realms/platform/protocol/openid-connect/certs
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: orders-groups
+        action: Allow
+        principal:
+          jwt:
+            provider: keycloak
+            claims:
+              - name: groups
+                valueType: StringArray
+                values: ["app-orders-read", "app-orders-write"]
+---
+# The SecurityPolicy above references a Service in another namespace.
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: allow-apps-jwks
+  namespace: keycloak
+spec:
+  from:
+    - group: gateway.envoyproxy.io
+      kind: SecurityPolicy
+      namespace: apps
+  to:
+    - group: ""
+      kind: Service
+      name: keycloak-service
+---
+# Telemetry ingest from on-prem agents: basic auth + source must be on-prem.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: telemetry-ingest
+  namespace: observability
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: prometheus-remote-write
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: loki-push
+  basicAuth:
+    users:
+      name: telemetry-htpasswd   # key ".htpasswd", created by scripts/bootstrap.sh
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: onprem-only
+        action: Allow
+        principal:
+          clientCIDRs:
+            - 10.10.0.0/16
+---
+# Vault UI/API only for VPN users and on-prem.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: vault-source
+  namespace: vault
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: vault
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: vpn-and-onprem
+        action: Allow
+        principal:
+          clientCIDRs:
+            - 10.10.0.0/16
+            - 10.8.0.0/24

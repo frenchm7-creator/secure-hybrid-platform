@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secure Hybrid Platform: one identity, verified at every hop</title>
+<meta name="description" content="A zero-trust hybrid platform with a RADIUS-authenticated VPN, FreeIPA, Keycloak, Kubernetes, Vault and Prometheus/Loki/Grafana, built with Terraform and Ansible.">
+<meta property="og:title" content="Secure Hybrid Platform">
+<meta property="og:description" content="One directory identity for VPN, servers, Kubernetes and secrets, verified again at every hop.">
+<meta property="og:type" content="website">
+<link rel="preload" href="fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/source-serif-4-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+  /* Self-hosted variable fonts (SIL OFL, see fonts/LICENSE-fonts.txt): no third-party requests. */
+  @font-face { font-family: "Archivo"; src: url("fonts/archivo-latin-wdth-normal.woff2") format("woff2-variations"); font-weight: 100 900; font-stretch: 62% 125%; font-style: normal; font-display: swap; }
+  @font-face { font-family: "Source Serif 4"; src: url("fonts/source-serif-4-latin-opsz-normal.woff2") format("woff2-variations"); font-weight: 200 900; font-style: normal; font-display: swap; }
+  @font-face { font-family: "Source Serif 4"; src: url("fonts/source-serif-4-latin-opsz-italic.woff2") format("woff2-variations"); font-weight: 200 900; font-style: italic; font-display: swap; }
+  @font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations"); font-weight: 100 800; font-style: normal; font-display: swap; }
+
+  :root {
+    --paper: #F3F5F4;
+    --paper-2: #E8ECEA;
+    --ink: #16202A;
+    --muted: #55616B;
+    --rule: #CBD3D1;
+    --onprem: #2B67B0;
+    --demarc: #DD8A1F;
+    --cloud: #6A4C9C;
+    --obs: #2E8A57;
+    --display: "Archivo", "Arial Narrow", system-ui, sans-serif;
+    --body: "Source Serif 4", Georgia, "Times New Roman", serif;
+    --code: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 400 1.125rem/1.62 var(--body);
+    font-optical-sizing: auto;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--onprem); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+  a:hover { text-decoration-thickness: 2px; }
+  :focus-visible { outline: 3px solid var(--demarc); outline-offset: 3px; border-radius: 2px; }
+  code, pre { font-family: var(--code); font-size: 0.86em; }
+  code { background: var(--paper-2); padding: 0.08em 0.32em; border-radius: 3px; }
+
+  h1, h2, h3 { font-family: var(--display); font-weight: 760; color: var(--ink); margin: 0; }
+  h1 {
+    font-stretch: 72%;
+    font-size: clamp(2.8rem, 6.4vw, 4.9rem);
+    line-height: 0.92;
+    letter-spacing: -0.012em;
+  }
+  h2 {
+    font-stretch: 78%;
+    font-size: clamp(1.9rem, 3.4vw, 2.5rem);
+    line-height: 1.05;
+    margin-bottom: 1.1rem;
+  }
+  h3 { font-stretch: 88%; font-size: 1.22rem; line-height: 1.25; font-weight: 700; }
+  p { margin: 0 0 1rem; max-width: 66ch; }
+
+  .wrap { max-width: 1220px; margin: 0 auto; padding: 0 clamp(1rem, 3vw, 2.5rem); }
+
+  /* ---------------------------------------------------------------- hero */
+  header.hero { padding: clamp(2rem, 4vw, 3.2rem) 0 1.5rem; }
+  .hero-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 2rem 3rem;
+    align-items: end;
+  }
+  .thesis { font-size: 1.32rem; line-height: 1.45; margin: 1.2rem 0 0; max-width: 34ch; }
+  .byline { font-family: var(--display); font-stretch: 90%; color: var(--muted); font-size: 1rem; line-height: 1.5; }
+  .byline strong { color: var(--ink); font-weight: 700; }
+  .links { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; }
+  .btn {
+    font-family: var(--display); font-stretch: 92%; font-weight: 650; font-size: 1rem;
+    display: inline-block; padding: 0.55rem 0.95rem; border: 1.5px solid var(--ink);
+    color: var(--ink); text-decoration: none; border-radius: 2px; background: transparent;
+  }
+  .btn:hover { background: var(--ink); color: var(--paper); }
+  .btn.primary { background: var(--ink); color: var(--paper); }
+  .btn.primary:hover { background: var(--onprem); border-color: var(--onprem); }
+
+  /* ------------------------------------------------------- diagram block */
+  .diagram {
+    margin: 1.6rem 0 0;
+    border-top: 2px solid var(--ink);
+    padding-top: 1rem;
+  }
+  .tracer {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 0.8rem;
+  }
+  .tracer-label { font-family: var(--display); font-stretch: 90%; font-weight: 650; font-size: 1rem; }
+  .flow-btn {
+    font: 600 0.98rem/1 var(--display); font-stretch: 92%;
+    padding: 0.5rem 0.8rem; border: 1.5px solid var(--rule); background: #fff; color: var(--ink);
+    border-radius: 2px; cursor: pointer;
+  }
+  .flow-btn[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+  .flow-btn:hover:not([aria-pressed="true"]) { border-color: var(--ink); }
+  .svg-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .svg-scroll svg { display: block; width: 100%; min-width: 880px; height: auto; }
+
+  svg text { font-family: var(--display); fill: var(--ink); }
+  .zone-title { font-weight: 720; font-size: 17px; font-stretch: 85%; }
+  .node rect { fill: #fff; stroke: var(--ink); stroke-width: 1.3; }
+  .node .n-title { font-weight: 680; font-size: 14.5px; font-stretch: 90%; }
+  .node .n-sub { font-size: 11.5px; fill: var(--muted); font-stretch: 95%; }
+  .edge { fill: none; stroke: #8A969E; stroke-width: 1.6; transition: stroke 0.25s, opacity 0.25s, stroke-width 0.25s; }
+  .node { transition: opacity 0.25s; }
+  svg.tracing .edge { opacity: 0.18; }
+  svg.tracing .node { opacity: 0.35; }
+  svg.tracing .edge.on { opacity: 1; stroke: var(--ink); stroke-width: 3; stroke-dasharray: 7 5; animation: march 1.1s linear infinite; }
+  svg.tracing .node.on { opacity: 1; }
+  svg.tracing .node.on rect { stroke-width: 2.2; }
+  @keyframes march { to { stroke-dashoffset: -24; } }
+  @media (prefers-reduced-motion: reduce) {
+    svg.tracing .edge.on { animation: none; stroke-dasharray: none; }
+    .edge, .node { transition: none; }
+  }
+
+  .steps {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.4rem 2.5rem;
+    margin: 1rem 0 0; padding: 1rem 0 0 1.4rem; border-top: 1px solid var(--rule);
+    min-height: 7.5rem; font-size: 1.02rem;
+  }
+  .steps li { padding-left: 0.3rem; max-width: 60ch; }
+  .steps li::marker { font-family: var(--display); font-weight: 700; }
+  .steps-intro { color: var(--muted); font-style: italic; margin: 1rem 0 0; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; margin-top: 0.9rem; font-family: var(--display); font-stretch: 92%; font-size: 0.95rem; color: var(--muted); }
+  .legend span::before {
+    content: ""; display: inline-block; width: 1.4em; height: 0.55em; margin-right: 0.45em;
+    vertical-align: 0.08em; background: var(--c);
+  }
+
+  /* ---------------------------------------------------------- body grid */
+  .doc {
+    display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 3.5rem;
+    padding: 3.5rem 0 5rem; border-top: 2px solid var(--ink); margin-top: 3rem;
+  }
+  nav.index { position: sticky; top: 1.5rem; align-self: start; font-family: var(--display); font-stretch: 90%; }
+  nav.index p { font-weight: 700; margin-bottom: 0.4rem; }
+  nav.index ul { list-style: none; margin: 0; padding: 0; border-left: 1.5px solid var(--rule); }
+  nav.index a { display: block; padding: 0.28rem 0 0.28rem 0.85rem; color: var(--muted); text-decoration: none; font-size: 0.98rem; margin-left: -1.5px; border-left: 1.5px solid transparent; }
+  nav.index a:hover, nav.index a.current { color: var(--ink); border-left-color: var(--ink); }
+
+  main section { margin-bottom: 4.5rem; scroll-margin-top: 1.5rem; }
+  main section:last-child { margin-bottom: 0; }
+
+  .video {
+    position: relative; aspect-ratio: 16 / 9; background: var(--ink); max-width: 880px;
+    display: grid; place-items: center; color: var(--paper);
+  }
+  .video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .video .pending { font-family: var(--display); font-stretch: 90%; font-size: 1.2rem; text-align: center; padding: 1rem; }
+  .video .pending small { display: block; color: #A9B4BB; font-size: 0.95rem; margin-top: 0.3rem; }
+  .chapters { columns: 2; column-gap: 2.5rem; padding-left: 1.3rem; margin-top: 1.2rem; font-size: 1rem; max-width: 880px; }
+  .chapters li { break-inside: avoid; margin-bottom: 0.25rem; }
+  .chapters time { font-family: var(--code); font-size: 0.85em; color: var(--muted); margin-right: 0.4rem; }
+
+  .pull { font-size: 1.3rem; line-height: 1.5; border-left: 4px solid var(--demarc); padding-left: 1.1rem; margin: 1.6rem 0; max-width: 56ch; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 1rem; line-height: 1.45; }
+  th, td { text-align: left; vertical-align: top; padding: 0.7rem 1rem 0.7rem 0; border-bottom: 1px solid var(--rule); }
+  th { font-family: var(--display); font-stretch: 90%; font-weight: 700; border-bottom: 1.5px solid var(--ink); font-size: 1rem; }
+  td:first-child { font-weight: 600; }
+  .table-scroll { overflow-x: auto; }
+  .table-scroll table { min-width: 640px; }
+  .zone-cell { border-left: 5px solid var(--c); padding-left: 0.7rem; }
+  td code { white-space: nowrap; }
+  .scroll-hint { display: none; font-family: var(--display); font-stretch: 92%; color: var(--muted); font-size: 0.95rem; margin: 0.4rem 0 0; }
+
+  .decisions { list-style: none; padding: 0; margin: 0; border-top: 1.5px solid var(--ink); }
+  .decisions li { padding: 1.35rem 0 1.25rem; border-bottom: 1px solid var(--rule); display: grid; grid-template-columns: 6px minmax(0, 1fr); gap: 0 1.1rem; }
+  .decisions li::before { content: ""; background: var(--c); grid-row: 1 / span 3; }
+  .decisions h3 { margin-bottom: 0.35rem; }
+  .decisions p { margin: 0 0 0.45rem; }
+  .decisions .tradeoff { color: var(--muted); font-size: 1rem; }
+  .decisions .tradeoff b { color: var(--ink); font-weight: 600; }
+
+  .stack { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1.5rem 2rem; margin-top: 0.5rem; }
+  .stack h3 { border-top: 4px solid var(--c); padding-top: 0.55rem; margin-bottom: 0.4rem; }
+  .stack ul { margin: 0; padding-left: 1.1rem; font-size: 1rem; }
+
+  pre {
+    background: var(--ink); color: #E6ECEF; padding: 1.1rem 1.25rem; overflow-x: auto;
+    line-height: 1.55; border-radius: 2px; max-width: 880px;
+  }
+  pre .c { color: #8FA2AE; }
+
+  footer { border-top: 2px solid var(--ink); padding: 1.6rem 0 2.5rem; font-family: var(--display); font-stretch: 92%; color: var(--muted); font-size: 0.98rem; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 0.6rem 2rem; justify-content: space-between; }
+
+  @media (max-width: 900px) {
+    .hero-top { grid-template-columns: 1fr; }
+    .doc { grid-template-columns: 1fr; gap: 0; }
+    nav.index { display: none; }
+    .steps { grid-template-columns: 1fr; }
+    .chapters { columns: 1; }
+    .scroll-hint { display: block; }
+  }
+  @media print {
+    .tracer, nav.index, .links { display: none; }
+    body { background: #fff; }
+  }
+</style>
+</head>
+<body>
+
+<!--
+  EDIT ME: fill in the SITE values in the <script> at the bottom of this page
+  (your name, course, repository URL and YouTube video id).
+-->
+
+<header class="hero">
+  <div class="wrap">
+    <div class="hero-top">
+      <div>
+        <h1>Secure Hybrid Platform</h1>
+        <p class="thesis">One directory identity for the VPN, Linux servers, Kubernetes and secrets, verified again at every hop.</p>
+      </div>
+      <div>
+        <p class="byline">
+          <strong data-site="author">Micah French</strong>
+        </p>
+        <div class="links">
+          <a class="btn primary" href="#demo">Watch the demo</a>
+          <a class="btn" data-site-href="repo" href="https://github.com/">Source code</a>
+          <a class="btn" href="#decisions">Design decisions</a>
+        </div>
+      </div>
+    </div>
+
+    <figure class="diagram" aria-labelledby="diagram-caption">
+      <div class="tracer" role="group" aria-label="Trace a flow through the architecture">
+        <span class="tracer-label" id="diagram-caption">Trace a request:</span>
+        <button class="flow-btn" type="button" data-flow="vpn" aria-pressed="false">VPN login</button>
+        <button class="flow-btn" type="button" data-flow="sso" aria-pressed="false">Single sign-on</button>
+        <button class="flow-btn" type="button" data-flow="api" aria-pressed="false">API call</button>
+        <button class="flow-btn" type="button" data-flow="telemetry" aria-pressed="false">Telemetry</button>
+      </div>
+
+      <div class="svg-scroll">
+        <svg id="arch" viewBox="0 0 1200 620" role="img" aria-labelledby="arch-title arch-desc">
+          <title id="arch-title">Architecture of the Secure Hybrid Platform</title>
+          <desc id="arch-desc">An engineer connects to an on-premises OpenVPN gateway that authenticates through FreeRADIUS against FreeIPA. An IPsec tunnel links on-premises to an AWS VPC running EKS, where an Envoy gateway fronts Keycloak, the orders and inventory services, Postgres and Vault. Prometheus, Loki and Grafana collect metrics and logs from both sides.</desc>
+          <defs>
+            <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <line x1="0" y1="0" x2="0" y2="10" stroke="#DD8A1F" stroke-width="2" opacity="0.28"/>
+            </pattern>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" fill="#8A969E"/>
+            </marker>
+          </defs>
+
+          <!-- zones -->
+          <rect x="150" y="40" width="362" height="560" fill="#2B67B0" fill-opacity="0.06" stroke="#2B67B0" stroke-width="2"/>
+          <text class="zone-title" x="164" y="68" style="fill:#2B67B0">On-premises RHEL hosts</text>
+
+          <rect x="520" y="40" width="102" height="560" fill="url(#hatch)" stroke="#DD8A1F" stroke-width="2" stroke-dasharray="6 4"/>
+          <text class="zone-title" x="571" y="320" text-anchor="middle" transform="rotate(-90 571 320)" style="fill:#B26A0C">Demarcation: IPsec tunnel</text>
+
+          <rect x="630" y="40" width="550" height="560" fill="#6A4C9C" fill-opacity="0.06" stroke="#6A4C9C" stroke-width="2"/>
+          <text class="zone-title" x="644" y="68" style="fill:#6A4C9C">AWS VPC with EKS (Terraform)</text>
+
+          <rect x="840" y="84" width="325" height="318" fill="none" stroke="#6A4C9C" stroke-width="1.4" stroke-dasharray="5 4"/>
+          <text x="852" y="102" style="font-size:12.5px;fill:#6A4C9C;font-weight:650">apps namespace: default deny, explicit allows</text>
+
+          <rect x="840" y="432" width="325" height="150" fill="#2E8A57" fill-opacity="0.08" stroke="#2E8A57" stroke-width="1.6"/>
+          <text class="zone-title" x="854" y="458" style="fill:#2E8A57;font-size:15px">Observability</text>
+
+          <!-- edges (drawn under nodes) -->
+          <path class="edge" id="e-user-ovpn" d="M130 285 C158 285 152 137 180 137" marker-end="url(#arrow)"/>
+          <path class="edge" id="e-ovpn-rad" d="M250 164 V228" marker-end="url(#arrow)"/>
+          <path class="edge" id="e-rad-ipa" d="M320 257 H343" marker-end="url(#arrow)"/>
+          <path class="edge" id="e-hosts-ipa" d="M415 164 V228" marker-end="url(#arrow)"/>
+          <path class="edge" id="e-ansible-hosts" d="M320 377 C334 377 334 150 343 150" stroke-dasharray="3 4" marker-end="url(#arrow)"/>
+          <path class="edge" id="e-ovpn-ipsec" d="M180 152 H164 V507 H258" marker-end="url(#arrow)"/>
+          <path class="edge" id="e-alloy-ipsec" d="M415 404 V478" marker-end="url(#arrow)"/>
+          <path class="edge" id="e-tunnel" d="M430 512 H648" marker-end="url(#arrow)"/>
+          <path class="edge" id="e-vgw-envoy" d="M720 498 V436" marker-end="url(#arrow)"/>
+          <path class="edge" id="e-envoy-kc" d="M720 380 V306" marker-end="url(#arrow)"/>
+          <path class="edge" id="e-kc-ipa" d="M650 277 C585 277 560 262 487 262" marker-end="url(#arrow)"/>
+          <path class="edge" id="e-envoy-orders" d="M790 398 H828 V137 H858" marker-end="url(#arrow)"/>
+          <path class="edge" id="e-orders-inv" d="M1000 137 H1013" marker-end="url(#arrow)"/>
+          <path class="edge" id="e-orders-pg" d="M930 164 V238" marker-end="url(#arrow)"/>
+          <path class="edge" id="e-vault-pg" d="M790 152 H812 V280 H858" marker-end="url(#arrow)"/>
+          <path class="edge" id="e-envoy-obs" d="M790 420 H828 V517 H853" marker-end="url(#arrow)"/>
+          <path class="edge" id="e-obs-graf" d="M1035 517 H1043" marker-end="url(#arrow)"/>
+
+          <!-- nodes -->
+          <g class="node" id="n-user"><rect x="20" y="255" width="110" height="60" rx="3"/>
+            <text class="n-title" x="75" y="281" text-anchor="middle">Engineer</text>
+            <text class="n-sub" x="75" y="298" text-anchor="middle">laptop</text></g>
+
+          <g class="node" id="n-ovpn"><rect x="180" y="110" width="140" height="54" rx="3"/>
+            <text class="n-title" x="192" y="133">OpenVPN</text>
+            <text class="n-sub" x="192" y="151">UDP 1194, tls-crypt</text></g>
+          <g class="node" id="n-hosts"><rect x="345" y="110" width="140" height="54" rx="3"/>
+            <text class="n-title" x="357" y="133">Hosts with sssd</text>
+            <text class="n-sub" x="357" y="151">HBAC and sudo rules</text></g>
+          <g class="node" id="n-rad"><rect x="180" y="230" width="140" height="54" rx="3"/>
+            <text class="n-title" x="192" y="253">FreeRADIUS</text>
+            <text class="n-sub" x="192" y="271">loopback only</text></g>
+          <g class="node" id="n-ipa"><rect x="345" y="230" width="140" height="54" rx="3"/>
+            <text class="n-title" x="357" y="253">FreeIPA</text>
+            <text class="n-sub" x="357" y="271">LDAP, Kerberos, CA</text></g>
+          <g class="node" id="n-ansible"><rect x="180" y="350" width="140" height="54" rx="3"/>
+            <text class="n-title" x="192" y="373">Ansible</text>
+            <text class="n-sub" x="192" y="391">roles, ansible-pull</text></g>
+          <g class="node" id="n-alloy"><rect x="345" y="350" width="140" height="54" rx="3"/>
+            <text class="n-title" x="357" y="373">Grafana Alloy</text>
+            <text class="n-sub" x="357" y="391">metrics and logs</text></g>
+          <g class="node" id="n-ipsec"><rect x="260" y="480" width="170" height="54" rx="3"/>
+            <text class="n-title" x="272" y="503">libreswan IPsec</text>
+            <text class="n-sub" x="272" y="521">IKEv2, AES-256, DH 20</text></g>
+
+          <g class="node" id="n-vgw"><rect x="650" y="500" width="150" height="54" rx="3"/>
+            <text class="n-title" x="662" y="523">AWS VPN gateway</text>
+            <text class="n-sub" x="662" y="541">two tunnels</text></g>
+          <g class="node" id="n-envoy"><rect x="650" y="380" width="140" height="54" rx="3"/>
+            <text class="n-title" x="662" y="403">Envoy Gateway</text>
+            <text class="n-sub" x="662" y="421">checks every JWT</text></g>
+          <g class="node" id="n-kc"><rect x="650" y="250" width="140" height="54" rx="3"/>
+            <text class="n-title" x="662" y="273">Keycloak</text>
+            <text class="n-sub" x="662" y="291">OIDC tokens</text></g>
+          <g class="node" id="n-vault"><rect x="650" y="125" width="140" height="54" rx="3"/>
+            <text class="n-title" x="662" y="148">Vault</text>
+            <text class="n-sub" x="662" y="166">dynamic creds, PKI</text></g>
+
+          <g class="node" id="n-orders"><rect x="860" y="110" width="140" height="54" rx="3"/>
+            <text class="n-title" x="872" y="133">orders</text>
+            <text class="n-sub" x="872" y="151">checks token again</text></g>
+          <g class="node" id="n-inv"><rect x="1015" y="110" width="140" height="54" rx="3"/>
+            <text class="n-title" x="1027" y="133">inventory</text>
+            <text class="n-sub" x="1027" y="151">only orders may call</text></g>
+          <g class="node" id="n-pg"><rect x="860" y="240" width="140" height="54" rx="3"/>
+            <text class="n-title" x="872" y="263">Postgres</text>
+            <text class="n-sub" x="872" y="281">1-hour Vault users</text></g>
+
+          <g class="node" id="n-obs"><rect x="855" y="490" width="180" height="54" rx="3"/>
+            <text class="n-title" x="867" y="513">Prometheus and Loki</text>
+            <text class="n-sub" x="867" y="531">alerts, SLO burn rates</text></g>
+          <g class="node" id="n-graf"><rect x="1045" y="490" width="110" height="54" rx="3"/>
+            <text class="n-title" x="1057" y="513">Grafana</text>
+            <text class="n-sub" x="1057" y="531">SSO via Keycloak</text></g>
+        </svg>
+      </div>
+
+      <p class="scroll-hint">Swipe sideways to see the whole diagram.</p>
+      <p class="steps-intro" id="steps-intro">Choose a flow above to see each hop it takes and what is checked there.</p>
+      <ol class="steps" id="steps" aria-live="polite" hidden></ol>
+
+      <div class="legend" aria-label="Colour key">
+        <span style="--c:#2B67B0">On-premises equipment</span>
+        <span style="--c:#DD8A1F">Demarcation (tunnel)</span>
+        <span style="--c:#6A4C9C">Cloud</span>
+        <span style="--c:#2E8A57">Observability</span>
+      </div>
+    </figure>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="doc">
+    <nav class="index" aria-label="On this page">
+      <p>On this page</p>
+      <ul>
+        <li><a href="#demo">Demo</a></li>
+        <li><a href="#why">Why I built this</a></li>
+        <li><a href="#layers">Where identity is checked</a></li>
+        <li><a href="#decisions">Design decisions</a></li>
+        <li><a href="#attacks">Attacks I tried</a></li>
+        <li><a href="#reliability">Reliability</a></li>
+        <li><a href="#stack">Stack</a></li>
+        <li><a href="#limits">Limits and next steps</a></li>
+        <li><a href="#run">Run it yourself</a></li>
+      </ul>
+    </nav>
+
+    <main>
+      <section id="demo" aria-labelledby="demo-h">
+        <h2 id="demo-h">Demo</h2>
+        <div class="video" id="video">
+          <p class="pending">The demo video will appear here.<small>About 10 minutes, with chapters below.</small></p>
+        </div>
+        <ol class="chapters">
+          <li><time>0:00</time>The problem</li>
+          <li><time>0:30</time>Architecture walkthrough</li>
+          <li><time>2:00</time>Everything as code, CI</li>
+          <li><time>2:45</time>VPN login through RADIUS</li>
+          <li><time>4:15</time>Single sign-on and API tokens</li>
+          <li><time>5:15</time>Blocking lateral movement</li>
+          <li><time>6:15</time>Secrets that expire</li>
+          <li><time>7:00</time>An SELinux denial, fixed properly</li>
+          <li><time>8:00</time>An outage and the error budget</li>
+          <li><time>9:00</time>Trade-offs and next steps</li>
+        </ol>
+        <p>Everything shown runs on one laptop. k3d stands in for EKS and two Rocky Linux VMs stand in for the on-premises hosts. Both use the same Kubernetes manifests and Ansible roles as the AWS deployment, whose Terraform is checked in CI.</p>
+      </section>
+
+      <section id="why" aria-labelledby="why-h">
+        <h2 id="why-h">Why I built this</h2>
+        <!-- Rewrite this section in your own words: it is the part reviewers read for *you*. -->
+        <p>I want to work as a systems engineer, and the job postings kept listing the same mix: Linux, LDAP and Kerberos, RADIUS and VPNs, Ansible and Terraform, Kubernetes, secrets management and monitoring. Courses and tutorials teach each of these on its own. The hard part of the real job is the seams between them.</p>
+        <p class="pull">What happens to every system when one person is removed from one group? What does an attack on the VPN look like on the cloud's dashboards? What still works when the directory is down?</p>
+        <p>This project builds those seams on purpose, then attacks them. One account in FreeIPA decides access to the VPN, servers, Kubernetes, Grafana, Vault and the application, and no component trusts another just because they share a network.</p>
+      </section>
+
+      <section id="layers" aria-labelledby="layers-h">
+        <h2 id="layers-h">Where identity is checked</h2>
+        <p>Zero trust here means that network location grants nothing. Each layer authenticates and authorizes on its own, so getting past one does not get you past the next.</p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">Layer</th><th scope="col">Who checks</th><th scope="col">What is checked</th></tr></thead>
+            <tbody>
+              <tr><td class="zone-cell" style="--c:var(--onprem)">VPN</td><td>OpenVPN, FreeRADIUS, FreeIPA</td><td>Password and one-time code, account enabled, member of <code>vpn-users</code></td></tr>
+              <tr><td class="zone-cell" style="--c:var(--onprem)">VPN egress</td><td>firewalld policy on the gateway</td><td>Destination and port are on the allow-list; everything else is logged and rejected</td></tr>
+              <tr><td class="zone-cell" style="--c:var(--onprem)">Servers</td><td>sssd with FreeIPA host-based access control</td><td>Group-based login and sudo rules; the default allow-all rule is disabled</td></tr>
+              <tr><td class="zone-cell" style="--c:var(--demarc)">Site-to-site</td><td>libreswan and the AWS VPN gateway</td><td>Pre-shared key, pinned IKEv2 ciphers so neither side can negotiate down</td></tr>
+              <tr><td class="zone-cell" style="--c:var(--cloud)">Cluster edge</td><td>Envoy Gateway</td><td>JWT signature, issuer, audience and group claim before a request reaches a pod</td></tr>
+              <tr><td class="zone-cell" style="--c:var(--cloud)">Each service</td><td>orders and inventory</td><td>The same token again, plus the group needed for the action (read or write)</td></tr>
+              <tr><td class="zone-cell" style="--c:var(--cloud)">Pod to pod</td><td>Kubernetes NetworkPolicy</td><td>Default deny for ingress and egress; each allowed connection is listed</td></tr>
+              <tr><td class="zone-cell" style="--c:var(--cloud)">Secrets</td><td>Vault</td><td>Pod's service account and namespace; policy grants a single path</td></tr>
+              <tr><td class="zone-cell" style="--c:var(--cloud)">Kubernetes API</td><td>EKS with Keycloak as OIDC provider</td><td>RBAC bound to directory groups only, never to individuals</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="decisions" aria-labelledby="decisions-h">
+        <h2 id="decisions-h">Design decisions</h2>
+        <p>Each choice is written as what I picked, what I picked it over, and what it costs. The <a data-site-href="decisions" href="#">full decision records</a> cover fourteen of these in more depth.</p>
+        <ul class="decisions">
+          <li style="--c:var(--onprem)">
+            <h3>RADIUS in front of the VPN, not a direct LDAP plugin</h3>
+            <p>RADIUS is the standard protocol for network access. The same server can later authenticate Wi-Fi, switch logins and other VPNs by adding one client entry, instead of building another LDAP integration per device.</p>
+            <p class="tradeoff"><b>Cost:</b> one more hop and one shared secret, kept on loopback and rotated by Ansible.</p>
+          </li>
+          <li style="--c:var(--onprem)">
+            <h3>OpenVPN over WireGuard</h3>
+            <p>WireGuard is faster, but peers authenticate only with static keys. It has no username, password or RADIUS hook, so directory groups and MFA could not decide access without adding a separate control plane.</p>
+            <p class="tradeoff"><b>Cost:</b> lower throughput, which matters little for admin access.</p>
+          </li>
+          <li style="--c:var(--onprem)">
+            <h3>FreeIPA over plain OpenLDAP</h3>
+            <p>FreeIPA brings Kerberos, a certificate authority (it issues the VPN server certificate), host-based access rules, sudo policy and one-time passwords. RHEL also no longer ships an OpenLDAP server.</p>
+            <p class="tradeoff"><b>Cost:</b> a stateful, critical service; production needs at least two replicas.</p>
+          </li>
+          <li style="--c:var(--demarc)">
+            <h3>Site-to-site IPsec, not VPC peering</h3>
+            <p>VPC peering only connects networks inside AWS. Reaching an on-premises network needs a VPN or Direct Connect, and IPsec is available today without a circuit order.</p>
+            <p class="tradeoff"><b>Cost:</b> the lab runs one active tunnel; production should use route-based tunnels with BGP for automatic failover.</p>
+          </li>
+          <li style="--c:var(--cloud)">
+            <h3>Keycloak federated to the directory, not apps binding to LDAP</h3>
+            <p>Kubernetes, Grafana, Vault and the API all speak OIDC. Keycloak turns directory groups into a token claim, so group names become the single authorization contract across systems.</p>
+            <p class="tradeoff"><b>Cost:</b> if Keycloak is down, new sign-ins fail. The VPN does not depend on it, and break-glass access is documented.</p>
+          </li>
+          <li style="--c:var(--cloud)">
+            <h3>Dynamic database credentials from Vault</h3>
+            <p>Each pod gets its own Postgres user that expires within an hour, and Vault rotates its own root credential after setup. A leaked password is short-lived and traceable to one lease.</p>
+            <p class="tradeoff"><b>Cost:</b> Vault becomes critical, so it runs as a three-node cluster that unseals itself with AWS KMS.</p>
+          </li>
+          <li style="--c:var(--cloud)">
+            <h3>Network policy and token checks, both</h3>
+            <p>Network policy limits who can connect; tokens limit who can act. A compromised pod gets only its listed connections and still needs a valid user token with the right group.</p>
+            <p class="tradeoff"><b>Cost:</b> every new dependency needs a policy, or its traffic is dropped. That is intended.</p>
+          </li>
+          <li style="--c:var(--obs)">
+            <h3>Security metrics derived at the edge</h3>
+            <p>The agent on each host counts RADIUS failures, failed LDAP binds and SELinux denials as metrics, so alerts keep working if the log store is down. Usernames stay in logs, never in metric labels.</p>
+            <p class="tradeoff"><b>Cost:</b> parsing rules must follow log format changes in FreeRADIUS and 389-ds.</p>
+          </li>
+        </ul>
+      </section>
+
+      <section id="attacks" aria-labelledby="attacks-h">
+        <h2 id="attacks-h">Attacks I tried</h2>
+        <p>Each of these is a script in the repository and a scene in the demo. A control is only real if you have watched it refuse something.</p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">Attempt</th><th scope="col">What stopped it</th><th scope="col">What you see</th></tr></thead>
+            <tbody>
+              <tr><td>Password spray against the VPN</td><td>FreeIPA lockout policy; RADIUS rejects every guess</td><td>Failure spike on the dashboard, <code>RadiusAuthFailureSpike</code> alert, per-user detail in Loki</td></tr>
+              <tr><td>Correct password, wrong group</td><td>LDAP filter requires <code>vpn-users</code></td><td><code>Access-Reject</code> for a user whose password is valid</td></tr>
+              <tr><td>Brute force on single sign-on</td><td>Keycloak brute-force protection</td><td>Account temporarily disabled; even the right password fails</td></tr>
+              <tr><td>API call with no token or a forged one</td><td>Envoy Gateway, then the service itself</td><td><code>401</code>; a valid reader trying to write gets <code>403</code></td></tr>
+              <tr><td>Compromised pod moving sideways or calling out</td><td>Default-deny network policy, ingress and egress</td><td>Connections time out; only listed flows succeed</td></tr>
+              <tr><td>Leaked database password</td><td>Vault leases of one hour</td><td>The Postgres user carries an expiry time and disappears</td></tr>
+              <tr><td>Mislabelled config file read by a daemon</td><td>SELinux enforcing</td><td>AVC denial on the dashboard and an alert; fixed with <code>restorecon</code>, not <code>setenforce 0</code></td></tr>
+              <tr><td>A dependency goes down</td><td>Error-budget alerting</td><td>503s appear and the remaining error budget drops in real time</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="reliability" aria-labelledby="reliability-h">
+        <h2 id="reliability-h">Reliability</h2>
+        <p>The orders API promises 99.9% successful requests and 99% under 300&nbsp;ms over 30 days. Failing 0.1% of requests is the error budget: about 43 minutes of full outage a month.</p>
+        <p>Alerts measure how fast that budget is being spent rather than counting raw errors. A brief spike does not wake anyone; a sustained problem that would break the promise does.</p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">Alert</th><th scope="col">Long window</th><th scope="col">Short window</th><th scope="col">Burn rate</th><th scope="col">Response</th></tr></thead>
+            <tbody>
+              <tr><td>Fast burn</td><td>1 hour</td><td>5 minutes</td><td>14.4 times</td><td>Page</td></tr>
+              <tr><td>Fast burn</td><td>6 hours</td><td>30 minutes</td><td>6 times</td><td>Page</td></tr>
+              <tr><td>Slow burn</td><td>1 day</td><td>2 hours</td><td>3 times</td><td>Ticket</td></tr>
+              <tr><td>Slow burn</td><td>3 days</td><td>6 hours</td><td>1 time</td><td>Ticket</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="stack" aria-labelledby="stack-h">
+        <h2 id="stack-h">Stack</h2>
+        <div class="stack">
+          <div style="--c:var(--onprem)">
+            <h3>On-premises</h3>
+            <ul><li>RHEL 9, SELinux, auditd, AIDE</li><li>FreeIPA, sssd</li><li>FreeRADIUS, OpenVPN</li><li>libreswan IPsec</li><li>Ansible, ansible-pull</li></ul>
+          </div>
+          <div style="--c:var(--cloud)">
+            <h3>Cloud</h3>
+            <ul><li>Terraform, AWS VPC, EKS, KMS</li><li>Envoy Gateway (Gateway API)</li><li>Keycloak, CloudNativePG</li><li>Vault, cert-manager</li><li>Python services with FastAPI</li></ul>
+          </div>
+          <div style="--c:var(--obs)">
+            <h3>Observability</h3>
+            <ul><li>Grafana Alloy</li><li>Prometheus, Alertmanager</li><li>Loki</li><li>Grafana with SSO</li></ul>
+          </div>
+          <div style="--c:var(--ink)">
+            <h3>Quality</h3>
+            <ul><li>GitHub Actions</li><li>Schema validation of every manifest</li><li>ansible-lint, production profile</li><li>Trivy, gitleaks</li><li>22 unit tests</li></ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="limits" aria-labelledby="limits-h">
+        <h2 id="limits-h">Limits and next steps</h2>
+        <p>These are deliberate scope cuts, listed so nobody has to find them.</p>
+        <ul>
+          <li>Traffic between pods is isolated by policy but not encrypted. Next: a service mesh with mutual TLS.</li>
+          <li>The IPsec tunnel does not fail over by itself. Next: route-based tunnels with BGP.</li>
+          <li>FreeIPA and Keycloak run as single instances in the lab. Next: replicas in each site.</li>
+          <li>Logs live on one disk. Next: Loki on object storage with longer retention.</li>
+          <li>The Vault sidecar prevents the strictest pod security level. Next: the Vault Secrets Operator, then enforce it.</li>
+        </ul>
+      </section>
+
+      <section id="run" aria-labelledby="run-h">
+        <h2 id="run-h">Run it yourself</h2>
+        <p>You need an x86 laptop with 16&nbsp;GB of memory, Docker, k3d, kubectl, Helm, Vagrant and VirtualBox.</p>
+<pre><code>git clone <span data-site="repo-text">https://github.com/YOUR-USER/secure-hybrid-platform</span>
+cd secure-hybrid-platform
+make local-up        <span class="c"># cloud side on k3d: Keycloak, Vault, apps, observability</span>
+make smoke           <span class="c"># end-to-end checks</span>
+make lab-up lab-provision   <span class="c"># on-premises VMs with the real Ansible roles</span>
+./scripts/demo-attack.sh vpn-spray</code></pre>
+        <p>The <a data-site-href="runbook" href="#">runbook</a> covers the AWS deployment, day-two operations and what to do for each alert.</p>
+      </section>
+    </main>
+  </div>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span data-site="author">Micah French</span>
+    <span><a data-site-href="repo" href="https://github.com/">Repository</a> &nbsp; <a data-site-href="decisions" href="#">Decision records</a> &nbsp; <a data-site-href="runbook" href="#">Runbook</a></span>
+  </div>
+</footer>
+
+<script>
+  // ---- Edit these values ------------------------------------------------
+  const SITE = {
+    author: "Micah French",
+    repo: "https://github.com/YOUR-USER/secure-hybrid-platform",
+    youtubeId: ""          // e.g. "dQw4w9WgXcQ" from https://youtu.be/<id>
+  };
+  // -----------------------------------------------------------------------
+
+  const links = {
+    repo: SITE.repo,
+    decisions: SITE.repo + "/blob/main/docs/decisions.md",
+    runbook: SITE.repo + "/blob/main/docs/runbook.md"
+  };
+  document.querySelectorAll("[data-site]").forEach(el => {
+    const key = el.dataset.site;
+    if (key === "repo-text") el.textContent = SITE.repo;
+    else if (SITE[key]) el.textContent = SITE[key];
+  });
+  document.querySelectorAll("[data-site-href]").forEach(el => { el.href = links[el.dataset.siteHref]; });
+
+  if (SITE.youtubeId) {
+    const box = document.getElementById("video");
+    box.innerHTML = "";
+    const f = document.createElement("iframe");
+    f.src = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(SITE.youtubeId);
+    f.title = "Secure Hybrid Platform demo video";
+    f.loading = "lazy";
+    f.allow = "accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen";
+    f.referrerPolicy = "strict-origin-when-cross-origin";
+    box.appendChild(f);
+  }
+
+  // ---- Flow tracer ------------------------------------------------------
+  const FLOWS = {
+    vpn: {
+      edges: ["e-user-ovpn", "e-ovpn-rad", "e-rad-ipa"],
+      nodes: ["n-user", "n-ovpn", "n-rad", "n-ipa"],
+      steps: [
+        "The laptop opens a TLS session to the gateway. Packets without the shared tls-crypt key are dropped before TLS even starts.",
+        "The user types a password followed by a six-digit code. OpenVPN passes it through PAM to FreeRADIUS on the gateway's loopback.",
+        "FreeRADIUS looks the user up in FreeIPA: the account must be enabled and in vpn-users. It then binds as the user, which checks the password and the one-time code.",
+        "Access-Accept arrives. The tunnel comes up, and a firewall policy limits where the client may go."
+      ]
+    },
+    sso: {
+      edges: ["e-user-ovpn", "e-ovpn-ipsec", "e-tunnel", "e-vgw-envoy", "e-envoy-kc", "e-kc-ipa"],
+      nodes: ["n-user", "n-ovpn", "n-ipsec", "n-vgw", "n-envoy", "n-kc", "n-ipa"],
+      steps: [
+        "Already on the VPN, the browser opens Grafana, which redirects to Keycloak.",
+        "Traffic crosses the IPsec tunnel to an internal-only load balancer; nothing here is reachable from the internet.",
+        "Keycloak checks the password against FreeIPA over LDAPS, across the same tunnel, and asks for a TOTP code.",
+        "Keycloak issues a token whose groups claim lists the user's directory groups. Grafana maps sre to Admin; Kubernetes maps k8s-admins to cluster-admin."
+      ]
+    },
+    api: {
+      edges: ["e-user-ovpn", "e-ovpn-ipsec", "e-tunnel", "e-vgw-envoy", "e-envoy-orders", "e-orders-inv", "e-orders-pg", "e-vault-pg"],
+      nodes: ["n-user", "n-ovpn", "n-ipsec", "n-vgw", "n-envoy", "n-orders", "n-inv", "n-pg", "n-vault"],
+      steps: [
+        "A client sends POST /orders with a bearer token from Keycloak.",
+        "Envoy Gateway checks the token's signature, issuer, audience and group claim. Anything else is refused with 401 before reaching a pod.",
+        "orders checks the token again and requires app-orders-write. It forwards the user's own token to inventory, which checks it a third time.",
+        "orders writes to Postgres with a user Vault created for this pod an hour ago at most. Network policy allows only these connections."
+      ]
+    },
+    telemetry: {
+      edges: ["e-alloy-ipsec", "e-tunnel", "e-vgw-envoy", "e-envoy-obs", "e-obs-graf"],
+      nodes: ["n-alloy", "n-ipsec", "n-vgw", "n-envoy", "n-obs", "n-graf"],
+      steps: [
+        "Grafana Alloy on each host reads audit.log, the RADIUS log and the LDAP access log, and counts failures and SELinux denials as metrics.",
+        "It pushes metrics and logs across the tunnel to the gateway, which requires a password and an on-premises source address.",
+        "Prometheus evaluates the security and SLO alert rules; Loki keeps the per-user detail.",
+        "Grafana shows both sides of the hybrid platform on one dashboard."
+      ]
+    }
+  };
+
+  const svg = document.getElementById("arch");
+  const list = document.getElementById("steps");
+  const intro = document.getElementById("steps-intro");
+  const buttons = document.querySelectorAll(".flow-btn");
+
+  function trace(name) {
+    svg.querySelectorAll(".on").forEach(el => el.classList.remove("on"));
+    buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.flow === name)));
+    if (!name) {
+      svg.classList.remove("tracing");
+      list.hidden = true; intro.hidden = false;
+      return;
+    }
+    const flow = FLOWS[name];
+    svg.classList.add("tracing");
+    flow.edges.concat(flow.nodes).forEach(id => document.getElementById(id).classList.add("on"));
+    list.innerHTML = "";
+    flow.steps.forEach(text => { const li = document.createElement("li"); li.textContent = text; list.appendChild(li); });
+    list.hidden = false; intro.hidden = true;
+  }
+  buttons.forEach(b => b.addEventListener("click", () => {
+    trace(b.getAttribute("aria-pressed") === "true" ? null : b.dataset.flow);
+  }));
+
+  // ---- Index: mark the section in view ----------------------------------
+  const navLinks = [...document.querySelectorAll("nav.index a")];
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver(entries => {
+      entries.forEach(e => {
+        if (e.isIntersecting) navLinks.forEach(a => a.classList.toggle("current", a.getAttribute("href") === "#" + e.target.id));
+      });
+    }, { rootMargin: "-20% 0px -70% 0px" });
+    document.querySelectorAll("main section").forEach(s => io.observe(s));
+  }
+</script>
+</body>
+</html>

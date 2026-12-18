@@ -1,0 +1,10 @@
+---
+profile: production
+offline: true
+exclude_paths:
+  - collections/
+  - group_vars/all/vault.yml
+skip_list:
+  # Role variables are shared across roles on purpose (e.g. ipa_*, openvpn_*
+  # defined once in group_vars), so per-role prefixes would duplicate them.
+  - var-naming[no-role-prefix]

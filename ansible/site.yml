@@ -1,0 +1,38 @@
+---
+# Order matters: harden -> directory -> enroll clients -> auth services -> tunnels -> telemetry.
+
+- name: Baseline hardening on every RHEL host
+  hosts: rhel_hosts
+  roles:
+    - common_hardening
+
+- name: FreeIPA directory (LDAP + Kerberos + CA)
+  hosts: idm_servers
+  roles:
+    - freeipa_server
+
+- name: Enroll hosts into FreeIPA (sssd)
+  hosts: rhel_hosts:!idm_servers
+  roles:
+    - sssd_client
+
+- name: RADIUS-authenticated OpenVPN gateway
+  hosts: vpn_gateways
+  roles:
+    - freeradius
+    - openvpn_gateway
+
+- name: Site-to-site IPsec to the cloud VPC
+  hosts: ipsec_gateways
+  roles:
+    - site_to_site_vpn
+
+- name: Telemetry agent (metrics + logs to Prometheus/Loki)
+  hosts: rhel_hosts
+  roles:
+    - monitoring_agent
+
+- name: Continuous configuration enforcement (ansible-pull)
+  hosts: ansible_controllers
+  roles:
+    - ansible_pull

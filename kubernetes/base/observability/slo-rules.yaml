@@ -1,0 +1,116 @@
+---
+# SLOs for the orders API (see docs/slos.md).
+#   Availability: 99.9% of requests are non-5xx over 30 days
+#   Latency:      99% of requests complete in < 300 ms over 30 days
+# Alerting uses multi-window, multi-burn-rate (Google SRE Workbook, ch. 5).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: orders-slo
+  namespace: observability
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: orders-slo.sli
+      interval: 30s
+      rules:
+        # --- availability error ratio over several windows ---
+        - record: slo:orders_errors:ratio_rate5m
+          expr: |
+            sum(rate(http_requests_total{service="orders", status=~"5.."}[5m]))
+            / clamp_min(sum(rate(http_requests_total{service="orders"}[5m])), 1e-9)
+        - record: slo:orders_errors:ratio_rate30m
+          expr: |
+            sum(rate(http_requests_total{service="orders", status=~"5.."}[30m]))
+            / clamp_min(sum(rate(http_requests_total{service="orders"}[30m])), 1e-9)
+        - record: slo:orders_errors:ratio_rate1h
+          expr: |
+            sum(rate(http_requests_total{service="orders", status=~"5.."}[1h]))
+            / clamp_min(sum(rate(http_requests_total{service="orders"}[1h])), 1e-9)
+        - record: slo:orders_errors:ratio_rate2h
+          expr: |
+            sum(rate(http_requests_total{service="orders", status=~"5.."}[2h]))
+            / clamp_min(sum(rate(http_requests_total{service="orders"}[2h])), 1e-9)
+        - record: slo:orders_errors:ratio_rate6h
+          expr: |
+            sum(rate(http_requests_total{service="orders", status=~"5.."}[6h]))
+            / clamp_min(sum(rate(http_requests_total{service="orders"}[6h])), 1e-9)
+        - record: slo:orders_errors:ratio_rate1d
+          expr: |
+            sum(rate(http_requests_total{service="orders", status=~"5.."}[1d]))
+            / clamp_min(sum(rate(http_requests_total{service="orders"}[1d])), 1e-9)
+        - record: slo:orders_errors:ratio_rate3d
+          expr: |
+            sum(rate(http_requests_total{service="orders", status=~"5.."}[3d]))
+            / clamp_min(sum(rate(http_requests_total{service="orders"}[3d])), 1e-9)
+        - record: slo:orders_errors:ratio_rate30d
+          expr: |
+            sum(rate(http_requests_total{service="orders", status=~"5.."}[30d]))
+            / clamp_min(sum(rate(http_requests_total{service="orders"}[30d])), 1e-9)
+
+        # --- latency: fraction of requests slower than 300 ms ---
+        - record: slo:orders_slow:ratio_rate5m
+          expr: |
+            1 - (
+              sum(rate(http_request_duration_seconds_bucket{service="orders", le="0.3"}[5m]))
+              / clamp_min(sum(rate(http_request_duration_seconds_count{service="orders"}[5m])), 1e-9)
+            )
+        - record: slo:orders_slow:ratio_rate1h
+          expr: |
+            1 - (
+              sum(rate(http_request_duration_seconds_bucket{service="orders", le="0.3"}[1h]))
+              / clamp_min(sum(rate(http_request_duration_seconds_count{service="orders"}[1h])), 1e-9)
+            )
+        - record: slo:orders_slow:ratio_rate6h
+          expr: |
+            1 - (
+              sum(rate(http_request_duration_seconds_bucket{service="orders", le="0.3"}[6h]))
+              / clamp_min(sum(rate(http_request_duration_seconds_count{service="orders"}[6h])), 1e-9)
+            )
+
+        # --- error budget remaining (1 = untouched, 0 = spent) ---
+        - record: slo:orders_availability:error_budget_remaining
+          expr: 1 - (slo:orders_errors:ratio_rate30d / 0.001)
+
+    - name: orders-slo.alerts
+      rules:
+        # Page: 2% of the 30d budget in 1h, or 5% in 6h
+        - alert: OrdersErrorBudgetBurnFast
+          expr: |
+            (slo:orders_errors:ratio_rate1h > (14.4 * 0.001) and slo:orders_errors:ratio_rate5m > (14.4 * 0.001))
+            or
+            (slo:orders_errors:ratio_rate6h > (6 * 0.001) and slo:orders_errors:ratio_rate30m > (6 * 0.001))
+          labels:
+            severity: critical
+            team: sre
+            slo: orders-availability
+          annotations:
+            summary: Orders API is burning its error budget fast
+            description: At this rate the 30-day budget (99.9%) is gone within days.
+            runbook_url: https://github.com/CHANGE-ME/secure-hybrid-platform/blob/main/docs/runbook.md#orders-slo-burn
+
+        # Ticket: 10% of the budget in 3d
+        - alert: OrdersErrorBudgetBurnSlow
+          expr: |
+            (slo:orders_errors:ratio_rate1d > (3 * 0.001) and slo:orders_errors:ratio_rate2h > (3 * 0.001))
+            or
+            (slo:orders_errors:ratio_rate3d > (1 * 0.001) and slo:orders_errors:ratio_rate6h > (1 * 0.001))
+          labels:
+            severity: warning
+            team: sre
+            slo: orders-availability
+          annotations:
+            summary: Orders API is slowly burning its error budget
+
+        - alert: OrdersLatencySLOBurn
+          expr: |
+            slo:orders_slow:ratio_rate1h > (14.4 * 0.01) and slo:orders_slow:ratio_rate5m > (14.4 * 0.01)
+            or
+            slo:orders_slow:ratio_rate6h > (6 * 0.01)
+          labels:
+            severity: warning
+            team: sre
+            slo: orders-latency
+          annotations:
+            summary: Orders API latency SLO (99% < 300 ms) is burning fast

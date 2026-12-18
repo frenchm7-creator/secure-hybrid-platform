@@ -1,0 +1,95 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# k3d / laptop demo: no on-prem FreeIPA, so the realm uses local test users
+# with the same group names; single replicas; locally built images.
+resources:
+  - ../../base
+
+images:
+  - name: ghcr.io/change-me/secure-hybrid-platform/orders
+    newName: localhost/shp/orders
+    newTag: dev
+  - name: ghcr.io/change-me/secure-hybrid-platform/inventory
+    newName: localhost/shp/inventory
+    newTag: dev
+
+patches:
+  - path: realm-local.yaml
+    target:
+      kind: KeycloakRealmImport
+      name: platform-realm
+  - target:
+      kind: Keycloak
+      name: keycloak
+    patch: |-
+      - op: replace
+        path: /spec/instances
+        value: 1
+      - op: remove
+        path: /spec/truststores
+      - op: replace
+        path: /spec/resources
+        value:
+          requests:
+            cpu: 100m
+            memory: 384Mi
+          limits:
+            memory: 1Gi
+  - target:
+      kind: EnvoyProxy
+      name: internal
+    patch: |-
+      - op: replace
+        path: /spec/provider/kubernetes/envoyDeployment/replicas
+        value: 1
+  - target:
+      group: postgresql.cnpg.io
+      kind: Cluster
+    patch: |-
+      - op: replace
+        path: /spec/instances
+        value: 1
+  - target:
+      kind: Deployment
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: orders
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+  - target:
+      kind: PodDisruptionBudget
+    patch: |-
+      - op: replace
+        path: /spec/minAvailable
+        value: 0
+  # k3d's service LB forwards to every node; with "Local", nodes without an
+  # Envoy pod would drop connections. Source-IP preservation isn't needed here.
+  - target:
+      kind: EnvoyProxy
+      name: internal
+    patch: |-
+      - op: replace
+        path: /spec/provider/kubernetes/envoyService/externalTrafficPolicy
+        value: Cluster
+  # k3d has no cloud LB; telemetry ingest/Vault UI come from the docker network.
+  - target:
+      kind: SecurityPolicy
+      name: telemetry-ingest
+    patch: |-
+      - op: replace
+        path: /spec/authorization/rules/0/principal/clientCIDRs
+        value: ["0.0.0.0/0"]
+  - target:
+      kind: SecurityPolicy
+      name: vault-source
+    patch: |-
+      - op: replace
+        path: /spec/authorization/rules/0/principal/clientCIDRs
+        value: ["0.0.0.0/0"]

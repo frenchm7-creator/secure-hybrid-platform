@@ -1,0 +1,5 @@
+---
+- name: Restart ipsec
+  ansible.builtin.systemd_service:
+    name: ipsec
+    state: restarted

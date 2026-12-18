@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- {{ ansible_managed }} -->
+<policy target="REJECT" priority="-10">
+  <short>vpn-egress</short>
+  <description>Default-deny forwarding from VPN clients; allow-list only.</description>
+  <ingress-zone name="vpn"/>
+  <egress-zone name="{{ openvpn_egress_zone }}"/>
+{% for d in openvpn_allowed_destinations %}
+  <rich-rule family="ipv4">
+    <destination address="{{ d.cidr }}"/>
+    <port port="{{ d.port }}" protocol="{{ d.proto }}"/>
+    <accept/>
+  </rich-rule>
+{% endfor %}
+  <rich-rule family="ipv4">
+    <log prefix="vpn-egress-reject " level="info">
+      <limit value="10/m"/>
+    </log>
+    <reject/>
+  </rich-rule>
+</policy>

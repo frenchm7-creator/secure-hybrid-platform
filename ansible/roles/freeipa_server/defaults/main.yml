@@ -1,0 +1,22 @@
+---
+ipa_admin_password: "{{ vault_ipa_admin_password }}"
+ipa_ds_password: "{{ vault_ipa_ds_password }}"
+
+# Turn off FreeIPA's built-in "allow everyone everywhere" HBAC rule and replace
+# it with explicit, group-based rules. Keep an admin rule so you cannot lock
+# yourself out.
+ipa_disable_allow_all_hbac: true
+
+ipa_hbac_rules:
+  - name: sre-admin-all-hosts
+    description: SRE and admins may log in to any host with any service
+    group: [sre, admins]
+    hostcategory: all
+    servicecategory: all
+
+ipa_sudo_rules:
+  - name: sre-sudo
+    description: SRE get full sudo on enrolled hosts
+    group: [sre]
+    hostcategory: all
+    cmdcategory: all

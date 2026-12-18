@@ -1,0 +1,175 @@
+---
+- name: Assert supported OS
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] == 'RedHat'
+      - ansible_facts['distribution_major_version'] | int >= 9
+    fail_msg: "This role targets RHEL 9 (or a rebuild such as Rocky/Alma 9)."
+
+- name: Install baseline packages
+  ansible.builtin.dnf:
+    name: "{{ hardening_packages }}"
+    state: present
+
+- name: Apply outstanding security errata
+  ansible.builtin.dnf:
+    name: "*"
+    state: latest  # noqa: package-latest (security errata only, by design)
+    security: true
+  tags: [patching]
+
+- name: Enforce SELinux (targeted)
+  ansible.posix.selinux:
+    policy: targeted
+    state: enforcing
+  register: selinux_result
+
+- name: Warn when a reboot is needed for SELinux
+  ansible.builtin.debug:
+    msg: "SELinux mode changed; reboot {{ inventory_hostname }} to finish relabelling."
+  when: selinux_result.reboot_required | default(false)
+
+- name: Read current system-wide crypto policy
+  ansible.builtin.command: update-crypto-policies --show
+  register: crypto_policy_current
+  changed_when: false
+
+- name: Set system-wide crypto policy
+  ansible.builtin.command: "update-crypto-policies --set {{ crypto_policy }}"
+  when: crypto_policy_current.stdout | trim != crypto_policy
+  changed_when: true
+
+- name: Trust the platform root CA (Vault PKI) for the cloud Gateway
+  ansible.builtin.copy:
+    src: "{{ platform_root_ca_file }}"
+    dest: /etc/pki/ca-trust/source/anchors/platform-root-ca.crt
+    owner: root
+    group: root
+    mode: "0644"
+  when: platform_root_ca_file is defined and platform_root_ca_file is file
+  notify: Rebuild trust store
+
+- name: Kernel and network hardening via sysctl
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/90-hardening.conf
+    reload: true
+  loop: "{{ hardening_sysctl | dict2items }}"
+
+- name: Reverse-path filtering
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: "{{ hardening_rp_filter }}"
+    sysctl_file: /etc/sysctl.d/90-hardening.conf
+    reload: true
+  loop:
+    - net.ipv4.conf.all.rp_filter
+    - net.ipv4.conf.default.rp_filter
+
+- name: Disable unused kernel modules
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/90-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (common_hardening)
+      {% for m in hardening_disabled_kernel_modules %}
+      install {{ m }} /bin/false
+      blacklist {{ m }}
+      {% endfor %}
+
+- name: SSH daemon hardening drop-in
+  ansible.builtin.template:
+    src: sshd_hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-hardening.conf
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Validate and restart sshd
+
+- name: Login banner
+  ansible.builtin.copy:
+    dest: "{{ item }}"
+    content: "{{ hardening_login_banner }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - /etc/issue
+    - /etc/issue.net
+
+- name: Audit rules (identity, privilege, MAC policy, time, modules)
+  ansible.builtin.template:
+    src: audit.rules.j2
+    dest: /etc/audit/rules.d/50-hardening.rules
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Load audit rules
+
+- name: Enable core services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - auditd
+    - chronyd
+    - firewalld
+    - rsyslog
+
+- name: Configure dnf-automatic for security updates only
+  community.general.ini_file:
+    path: /etc/dnf/automatic.conf
+    section: commands
+    option: "{{ item.option }}"
+    value: "{{ item.value }}"
+    mode: "0644"
+  loop:
+    - { option: upgrade_type, value: security }
+    - { option: apply_updates, value: "yes" }
+
+- name: Enable dnf-automatic timer
+  ansible.builtin.systemd_service:
+    name: dnf-automatic.timer
+    enabled: true
+    state: started
+
+- name: Allow only required firewalld services
+  ansible.posix.firewalld:
+    service: "{{ item }}"
+    permanent: true
+    immediate: true
+    state: enabled
+  loop: "{{ hardening_firewalld_services }}"
+
+- name: Remove cockpit and dhcpv6-client from public zone
+  ansible.posix.firewalld:
+    service: "{{ item }}"
+    permanent: true
+    immediate: true
+    state: disabled
+  loop:
+    - cockpit
+    - dhcpv6-client
+
+- name: Initialise AIDE database (file integrity monitoring)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    aide --init
+    mv -f /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz
+  args:
+    creates: /var/lib/aide/aide.db.gz
+    executable: /bin/bash
+
+- name: Daily AIDE check
+  ansible.builtin.copy:
+    dest: /etc/cron.d/aide-check
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible. Output goes to syslog -> Loki.
+      30 4 * * * root /usr/sbin/aide --check 2>&1 | /usr/bin/logger -t aide

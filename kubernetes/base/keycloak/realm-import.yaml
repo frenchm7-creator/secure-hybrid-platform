@@ -1,0 +1,208 @@
+---
+# Realm "platform": users come from FreeIPA (LDAP federation, read-only).
+# Note: no custom clientScopes here on purpose - defining any suppresses
+# Keycloak's built-in default scopes on import. Groups ride on per-client mappers.
+# LDAP groups flow into the "groups" claim, which drives authorization in
+# Kubernetes RBAC, Grafana roles, Vault policies and the orders API.
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakRealmImport
+metadata:
+  name: platform-realm
+  namespace: keycloak
+spec:
+  keycloakCRName: keycloak
+  placeholders:
+    LDAP_BIND_CREDENTIAL:
+      secret:
+        name: keycloak-ldap-bind
+        key: password
+    GRAFANA_CLIENT_SECRET:
+      secret:
+        name: keycloak-client-secrets
+        key: grafana
+    VAULT_CLIENT_SECRET:
+      secret:
+        name: keycloak-client-secrets
+        key: vault
+  realm:
+    realm: platform
+    enabled: true
+    displayName: Platform SSO
+    sslRequired: external
+    registrationAllowed: false
+    loginWithEmailAllowed: false
+    bruteForceProtected: true
+    failureFactor: 5
+    permanentLockout: false
+    maxFailureWaitSeconds: 900
+    accessTokenLifespan: 300
+    ssoSessionIdleTimeout: 1800
+    ssoSessionMaxLifespan: 36000
+    eventsEnabled: true
+    eventsExpiration: 604800
+    adminEventsEnabled: true
+    adminEventsDetailsEnabled: true
+    otpPolicyType: totp
+    otpPolicyAlgorithm: HmacSHA256
+    otpPolicyDigits: 6
+    otpPolicyPeriod: 30
+    # Every user must enrol a TOTP authenticator on first login (MFA for all).
+    requiredActions:
+      - alias: CONFIGURE_TOTP
+        name: Configure OTP
+        providerId: CONFIGURE_TOTP
+        enabled: true
+        defaultAction: true
+        priority: 10
+    clients:
+      # kubectl via kubelogin (public client, PKCE)
+      - clientId: kubernetes
+        name: Kubernetes API
+        publicClient: true
+        standardFlowEnabled: true
+        directAccessGrantsEnabled: false
+        redirectUris:
+          - http://localhost:8000
+          - http://localhost:18000
+        attributes:
+          pkce.code.challenge.method: S256
+        protocolMappers:
+          - name: groups
+            protocol: openid-connect
+            protocolMapper: oidc-group-membership-mapper
+            config:
+              full.path: "false"
+              id.token.claim: "true"
+              access.token.claim: "true"
+              userinfo.token.claim: "true"
+              claim.name: groups
+      - clientId: grafana
+        name: Grafana
+        publicClient: false
+        secret: ${GRAFANA_CLIENT_SECRET}
+        standardFlowEnabled: true
+        directAccessGrantsEnabled: false
+        redirectUris:
+          - https://grafana.platform.internal/login/generic_oauth
+        webOrigins:
+          - https://grafana.platform.internal
+        attributes:
+          pkce.code.challenge.method: S256
+        protocolMappers:
+          - name: groups
+            protocol: openid-connect
+            protocolMapper: oidc-group-membership-mapper
+            config:
+              full.path: "false"
+              id.token.claim: "true"
+              access.token.claim: "true"
+              userinfo.token.claim: "true"
+              claim.name: groups
+      - clientId: vault
+        name: Vault
+        publicClient: false
+        secret: ${VAULT_CLIENT_SECRET}
+        standardFlowEnabled: true
+        directAccessGrantsEnabled: false
+        redirectUris:
+          - https://vault.platform.internal/ui/vault/auth/oidc/oidc/callback
+          - http://localhost:8250/oidc/callback
+        protocolMappers:
+          - name: groups
+            protocol: openid-connect
+            protocolMapper: oidc-group-membership-mapper
+            config:
+              full.path: "false"
+              id.token.claim: "true"
+              access.token.claim: "true"
+              userinfo.token.claim: "true"
+              claim.name: groups
+      # Engineers / CLIs obtain API tokens with the device flow
+      - clientId: orders-cli
+        name: Orders CLI
+        publicClient: true
+        standardFlowEnabled: false
+        directAccessGrantsEnabled: false
+        attributes:
+          oauth2.device.authorization.grant.enabled: "true"
+        protocolMappers:
+          - name: groups
+            protocol: openid-connect
+            protocolMapper: oidc-group-membership-mapper
+            config:
+              full.path: "false"
+              id.token.claim: "true"
+              access.token.claim: "true"
+              userinfo.token.claim: "true"
+              claim.name: groups
+          - name: aud-orders-api
+            protocol: openid-connect
+            protocolMapper: oidc-audience-mapper
+            config:
+              included.client.audience: orders-api
+              access.token.claim: "true"
+          - name: aud-inventory-api
+            protocol: openid-connect
+            protocolMapper: oidc-audience-mapper
+            config:
+              included.client.audience: inventory-api
+              access.token.claim: "true"
+      # Resource servers (audiences only; no login flows)
+      - clientId: orders-api
+        publicClient: false
+        standardFlowEnabled: false
+        directAccessGrantsEnabled: false
+        serviceAccountsEnabled: false
+      - clientId: inventory-api
+        publicClient: false
+        standardFlowEnabled: false
+        directAccessGrantsEnabled: false
+        serviceAccountsEnabled: false
+    components:
+      org.keycloak.storage.UserStorageProvider:
+        - name: freeipa
+          providerId: ldap
+          config:
+            enabled: ["true"]
+            vendor: ["rhds"]
+            editMode: ["READ_ONLY"]
+            connectionUrl: ["ldaps://idm1.corp.example.com:636"]
+            startTls: ["false"]
+            useTruststoreSpi: ["always"]
+            authType: ["simple"]
+            bindDn: ["uid=keycloak,cn=sysaccounts,cn=etc,dc=corp,dc=example,dc=com"]
+            bindCredential: ["${LDAP_BIND_CREDENTIAL}"]
+            usersDn: ["cn=users,cn=accounts,dc=corp,dc=example,dc=com"]
+            customUserSearchFilter: ["(!(nsAccountLock=TRUE))"]
+            searchScope: ["1"]
+            usernameLDAPAttribute: ["uid"]
+            rdnLDAPAttribute: ["uid"]
+            uuidLDAPAttribute: ["ipaUniqueID"]
+            userObjectClasses: ["inetOrgPerson, organizationalPerson"]
+            krbPrincipalAttribute: ["krbPrincipalName"]
+            connectionPooling: ["true"]
+            pagination: ["true"]
+            importEnabled: ["true"]
+            syncRegistrations: ["false"]
+            trustEmail: ["true"]
+            fullSyncPeriod: ["86400"]
+            changedSyncPeriod: ["900"]
+            cachePolicy: ["DEFAULT"]
+          subComponents:
+            org.keycloak.storage.ldap.mappers.LDAPStorageMapper:
+              - name: groups
+                providerId: group-ldap-mapper
+                config:
+                  groups.dn: ["cn=groups,cn=accounts,dc=corp,dc=example,dc=com"]
+                  group.name.ldap.attribute: ["cn"]
+                  group.object.classes: ["groupOfNames"]
+                  groups.ldap.filter: ["(|(cn=vpn-users)(cn=sre)(cn=k8s-*)(cn=app-*))"]
+                  membership.ldap.attribute: ["member"]
+                  membership.attribute.type: ["DN"]
+                  membership.user.ldap.attribute: ["uid"]
+                  memberof.ldap.attribute: ["memberOf"]
+                  user.roles.retrieve.strategy: ["LOAD_GROUPS_BY_MEMBER_ATTRIBUTE"]
+                  mode: ["READ_ONLY"]
+                  preserve.group.inheritance: ["false"]
+                  ignore.missing.groups: ["false"]
+                  drop.non.existing.groups.during.sync: ["false"]

@@ -1,0 +1,108 @@
+---
+- name: Install FreeRADIUS with LDAP module
+  ansible.builtin.dnf:
+    name:
+      - freeradius
+      - freeradius-ldap
+      - freeradius-utils
+    state: present
+
+- name: RADIUS clients (only the local OpenVPN NAS)
+  ansible.builtin.template:
+    src: clients.conf.j2
+    dest: /etc/raddb/clients.conf
+    owner: root
+    group: radiusd
+    mode: "0640"
+  notify: Restart radiusd
+  no_log: true
+
+- name: LDAP module pointing at FreeIPA over LDAPS
+  ansible.builtin.template:
+    src: ldap.j2
+    dest: /etc/raddb/mods-available/ldap
+    owner: root
+    group: radiusd
+    mode: "0640"
+  notify: Restart radiusd
+  no_log: true
+
+- name: Enable LDAP module
+  ansible.builtin.file:
+    src: ../mods-available/ldap
+    dest: /etc/raddb/mods-enabled/ldap
+    state: link
+    owner: root
+    group: radiusd
+  notify: Restart radiusd
+
+- name: Minimal virtual server for VPN authentication
+  ansible.builtin.template:
+    src: site-vpn.j2
+    dest: /etc/raddb/sites-available/vpn
+    owner: root
+    group: radiusd
+    mode: "0640"
+  notify: Restart radiusd
+
+- name: Enable the vpn virtual server
+  ansible.builtin.file:
+    src: ../sites-available/vpn
+    dest: /etc/raddb/sites-enabled/vpn
+    state: link
+    owner: root
+    group: radiusd
+  notify: Restart radiusd
+
+- name: Disable unused default virtual servers (smaller attack surface)
+  ansible.builtin.file:
+    path: "/etc/raddb/sites-enabled/{{ item }}"
+    state: absent
+  loop:
+    - default
+    - inner-tunnel
+  notify: Restart radiusd
+
+- name: Log authentication results (never passwords)
+  ansible.builtin.lineinfile:
+    path: /etc/raddb/radiusd.conf
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+  loop:
+    - { regexp: '^\s*auth = ', line: "\tauth = yes" }
+    - { regexp: '^\s*auth_badpass = ', line: "\tauth_badpass = no" }
+    - { regexp: '^\s*auth_goodpass = ', line: "\tauth_goodpass = no" }
+  notify: Restart radiusd
+
+- name: Allow radiusd to reach LDAP (SELinux)
+  ansible.posix.seboolean:
+    name: authlogin_nsswitch_use_ldap
+    state: true
+    persistent: true
+
+- name: Generate FreeRADIUS module certificates (the eap module needs them to load)
+  ansible.builtin.command: /bin/sh /etc/raddb/certs/bootstrap
+  args:
+    chdir: /etc/raddb/certs
+    creates: /etc/raddb/certs/server.pem
+
+- name: Validate configuration
+  ansible.builtin.command: radiusd -C
+  changed_when: false
+
+- name: Enable and start radiusd
+  ansible.builtin.systemd_service:
+    name: radiusd
+    enabled: true
+    state: started
+
+- name: Report any SELinux denials for radiusd since boot
+  ansible.builtin.command: ausearch -m AVC -c radiusd --start boot
+  register: radius_avc
+  changed_when: false
+  failed_when: false
+
+- name: Show SELinux denials (these are also shipped to Loki and alerted on)
+  ansible.builtin.debug:
+    msg: "{{ radius_avc.stdout_lines | default([]) }}"
+  when: radius_avc.rc == 0

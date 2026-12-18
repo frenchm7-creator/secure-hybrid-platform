@@ -1,0 +1,111 @@
+
+===== Run on =====
+Fri Dec 18 08:36:03 HST 2026
+Darwin Micahs-MacBook-Air-10.local 25.6.0 Darwin Kernel Version 25.6.0: Fri Jul 31 19:17:12 PDT 2026; root:xnu-12377.161.14~5/RELEASE_ARM64_T8103 arm64
+Docker 29.10.2
+k3d version v5.9.0
+k3s version v1.35.5-k3s1 (default)
+Server Version: v1.35.5+k3s1
+
+===== Cluster nodes =====
+NAME               STATUS   ROLES           AGE    VERSION        INTERNAL-IP   EXTERNAL-IP   OS-IMAGE           KERNEL-VERSION    CONTAINER-RUNTIME
+k3d-shp-server-0   Ready    control-plane   174m   v1.35.5+k3s1   172.19.0.3    <none>        K3s v1.35.5+k3s1   7.0.14-linuxkit   containerd://2.2.3-k3s1
+
+===== Platform pods (all should be Running / Completed) =====
+NAMESPACE              NAME                                                              READY   STATUS    RESTARTS        AGE    IP            NODE               NOMINATED NODE   READINESS GATES
+apps                   app-db-1                                                          1/1     Running   1 (9m43s ago)   40m    10.42.0.92    k3d-shp-server-0   <none>           <none>
+apps                   inventory-78d6dfb49-4znqq                                         2/2     Running   0               25s    10.42.0.110   k3d-shp-server-0   <none>           <none>
+apps                   orders-dd6b6dfc8-8c4mp                                            2/2     Running   0               25s    10.42.0.111   k3d-shp-server-0   <none>           <none>
+cnpg-system            cnpg-cloudnative-pg-5f7b6ccd46-ssbx7                              1/1     Running   1 (9m43s ago)   28m    10.42.0.96    k3d-shp-server-0   <none>           <none>
+envoy-gateway-system   envoy-envoy-gateway-system-platform-f2076d6c-8d846b48c-kkghn      2/2     Running   2 (9m43s ago)   42m    10.42.0.102   k3d-shp-server-0   <none>           <none>
+envoy-gateway-system   envoy-gateway-6b9486fbbc-k8j6j                                    1/1     Running   1 (9m43s ago)   43m    10.42.0.101   k3d-shp-server-0   <none>           <none>
+keycloak               keycloak-0                                                        1/1     Running   1 (9m43s ago)   27m    10.42.0.99    k3d-shp-server-0   <none>           <none>
+keycloak               keycloak-db-1                                                     1/1     Running   1 (9m43s ago)   28m    10.42.0.106   k3d-shp-server-0   <none>           <none>
+kube-system            svclb-envoy-envoy-gateway-system-platform-f2076d6c-4b27e2dhvn4l   1/1     Running   1 (9m43s ago)   92m    10.42.0.88    k3d-shp-server-0   <none>           <none>
+observability          kube-prometheus-stack-grafana-6644bcf4bb-z9kr7                    3/3     Running   3 (9m43s ago)   42m    10.42.0.91    k3d-shp-server-0   <none>           <none>
+observability          kube-prometheus-stack-kube-state-metrics-5f6bf5fb8d-sjtkd         1/1     Running   1 (9m43s ago)   42m    10.42.0.89    k3d-shp-server-0   <none>           <none>
+observability          kube-prometheus-stack-operator-9b95bf98f-t4lt6                    1/1     Running   1 (9m43s ago)   42m    10.42.0.90    k3d-shp-server-0   <none>           <none>
+observability          kube-prometheus-stack-prometheus-node-exporter-xjgx9              1/1     Running   5 (9m43s ago)   171m   172.19.0.3    k3d-shp-server-0   <none>           <none>
+observability          prometheus-kube-prometheus-stack-prometheus-0                     2/2     Running   2 (9m43s ago)   40m    10.42.0.100   k3d-shp-server-0   <none>           <none>
+vault                  vault-0                                                           1/1     Running   1 (9m43s ago)   39m    10.42.0.97    k3d-shp-server-0   <none>           <none>
+vault                  vault-agent-injector-6999dbcfcc-xsvbh                             1/1     Running   1 (9m43s ago)   43m    10.42.0.94    k3d-shp-server-0   <none>           <none>
+
+===== Keycloak, realm import, Postgres clusters, certificates =====
+NAME                                 AGE
+keycloak.k8s.keycloak.org/keycloak   171m
+
+NAME                                                  AGE
+keycloakrealmimport.k8s.keycloak.org/platform-realm   171m
+NAMESPACE   NAME          AGE    INSTANCES   READY   STATUS                     PRIMARY
+apps        app-db        171m   1           1       Cluster in healthy state   app-db-1
+keycloak    keycloak-db   171m   1           1       Cluster in healthy state   keycloak-db-1
+NAMESPACE              NAME                    READY   SECRET                  AGE
+cert-manager           platform-bootstrap-ca   True    platform-bootstrap-ca   171m
+envoy-gateway-system   platform-wildcard-tls   True    platform-wildcard-tls   171m
+vault                  vault-tls               True    vault-tls               171m
+
+===== Gateway and routes =====
+NAMESPACE              NAME       CLASS            ADDRESS      PROGRAMMED   AGE
+envoy-gateway-system   platform   envoy-internal   172.19.0.3   True         171m
+NAMESPACE       NAME                      HOSTNAMES                          AGE
+apps            orders                    ["api.platform.internal"]          171m
+keycloak        keycloak                  ["sso.platform.internal"]          171m
+observability   grafana                   ["grafana.platform.internal"]      171m
+observability   loki-push                 ["loki.platform.internal"]         171m
+observability   prometheus-remote-write   ["prometheus.platform.internal"]   171m
+vault           vault                     ["vault.platform.internal"]        171m
+
+===== NetworkPolicies (zero trust) =====
+NAMESPACE       NAME                        POD-SELECTOR                                                                                      AGE
+apps            allow-dns                   <none>                                                                                            171m
+apps            app-db                      cnpg.io/cluster=app-db                                                                            171m
+apps            default-deny-all            <none>                                                                                            171m
+apps            inventory                   app.kubernetes.io/name=inventory                                                                  171m
+apps            orders                      app.kubernetes.io/name=orders                                                                     171m
+keycloak        allow-dns                   <none>                                                                                            171m
+keycloak        default-deny-all            <none>                                                                                            171m
+keycloak        keycloak                    app=keycloak                                                                                      171m
+keycloak        keycloak-db                 cnpg.io/cluster=keycloak-db                                                                       171m
+keycloak        keycloak-namespace-system   <none>                                                                                            105m
+keycloak        keycloak-network-policy     app=keycloak,app.kubernetes.io/instance=keycloak,app.kubernetes.io/managed-by=keycloak-operator   99m
+observability   default-deny-ingress        <none>                                                                                            171m
+observability   grafana                     app.kubernetes.io/name=grafana                                                                    171m
+observability   intra-namespace             <none>                                                                                            171m
+observability   loki                        app.kubernetes.io/name=loki                                                                       171m
+observability   operator-webhook            app=kube-prometheus-stack-operator                                                                171m
+observability   prometheus                  app.kubernetes.io/name=prometheus                                                                 171m
+vault           allow-dns                   <none>                                                                                            171m
+vault           default-deny-all            <none>                                                                                            171m
+vault           vault-agent-injector        app.kubernetes.io/name=vault-agent-injector                                                       171m
+vault           vault-server                app.kubernetes.io/name=vault                                                                      171m
+
+===== Vault status =====
+Initialized             true
+Sealed                  false
+Version                 1.20.1
+Storage Type            raft
+HA Mode                 active
+
+===== Vault-issued database users (expire automatically) =====
+v-kubernet-orders-lA38Q6z5l3moApJ3X68x-1797618941 | 2026-12-18 19:35:46+00
+v-kubernet-orders-54A7wH8zJubAbpHKSNak-1797618941 | 2026-12-18 19:35:46+00
+v-kubernet-orders-D3jfXUwZcScQ42XuPicZ-1797618939 | 2026-12-18 19:35:44+00
+v-kubernet-orders-tSBiLfIbEoLoOvAbddd0-1797618939 | 2026-12-18 19:35:44+00
+v-root-orders-Smt6CkVEAGdFz8ZE2GXB-1797618938 | 2026-12-18 19:35:43+00
+v-kubernet-orders-H50P6vLly7EfnqPJwr0z-1797613445 | 2026-12-18 18:04:10+00
+v-kubernet-orders-Q8qhNEVDBHMlgv8avMtw-1797613441 | 2026-12-18 18:04:06+00
+
+===== End-to-end smoke test =====
+==> Tokens
+==> Gateway + API authorization
+  PASS no token -> 401
+  PASS garbage token -> 401
+  PASS bob (read) GET -> 200
+  PASS bob (read) POST -> 403
+  PASS alice (write) POST -> 201
+==> Vault dynamic credentials
+  PASS orders DB user is Vault-issued (v-kubernetes-orders-*)
+==> NetworkPolicy (zero trust)
+  PASS unlabelled pod -> inventory is blocked
+
+==> 7 passed, 0 failed

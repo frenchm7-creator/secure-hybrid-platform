@@ -1,0 +1,22 @@
+# {{ ansible_managed }}
+# Matches terraform/modules/hybrid-vpn: IKEv2, AES-256, SHA2-384, DH group 20.
+{% for t in s2s_tunnels %}
+conn {{ t.name }}
+    authby=secret
+    auto={{ t.auto }}
+    ikev2=yes
+    left=%defaultroute
+    leftid={{ s2s_onprem_public_ip }}
+    leftsubnets={{ '{' }}{{ s2s_onprem_subnets | join(' ') }}{{ '}' }}
+    right={{ t.remote }}
+    rightsubnet={{ s2s_cloud_subnet }}
+    ike=aes256-sha2_384;dh20
+    esp=aes256-sha2_384;dh20
+    pfs=yes
+    ikelifetime=8h
+    salifetime=1h
+    dpddelay=10
+    dpdtimeout=30
+    dpdaction=restart
+
+{% endfor %}

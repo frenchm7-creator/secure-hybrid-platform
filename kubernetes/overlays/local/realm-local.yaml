@@ -1,0 +1,82 @@
+# JSON 6902 patch: drop LDAP federation, add local users/groups for the demo.
+# Test-only passwords for a throwaway laptop cluster; never use these anywhere else.
+- op: remove
+  path: /spec/realm/components
+- op: remove
+  path: /spec/placeholders/LDAP_BIND_CREDENTIAL
+- op: remove
+  path: /spec/realm/requiredActions
+- op: add
+  path: /spec/realm/groups
+  value:
+    - name: sre
+    - name: k8s-admins
+    - name: k8s-developers
+    - name: app-orders-read
+    - name: app-orders-write
+- op: add
+  path: /spec/realm/users
+  value:
+    - username: alice
+      enabled: true
+      email: alice@corp.example.com
+      emailVerified: true
+      firstName: Alice
+      lastName: SRE
+      groups: ["/sre", "/k8s-admins", "/app-orders-write", "/app-orders-read"]
+      credentials:
+        - type: password
+          value: Alice-Lab-2026!
+          temporary: false
+    - username: bob
+      enabled: true
+      email: bob@corp.example.com
+      emailVerified: true
+      firstName: Bob
+      lastName: Reader
+      groups: ["/k8s-developers", "/app-orders-read"]
+      credentials:
+        - type: password
+          value: Bob-Lab-2026!
+          temporary: false
+    - username: carol
+      enabled: true
+      email: carol@corp.example.com
+      emailVerified: true
+      firstName: Carol
+      lastName: Reader
+      groups: ["/app-orders-read"]
+      credentials:
+        - type: password
+          value: Carol-Lab-2026!
+          temporary: false
+# Password grant ONLY in the local overlay, so the smoke test can script logins.
+- op: add
+  path: /spec/realm/clients/-
+  value:
+    clientId: smoke-test
+    publicClient: true
+    standardFlowEnabled: false
+    directAccessGrantsEnabled: true
+    protocolMappers:
+      - name: groups
+        protocol: openid-connect
+        protocolMapper: oidc-group-membership-mapper
+        config:
+          full.path: "false"
+          id.token.claim: "true"
+          access.token.claim: "true"
+          userinfo.token.claim: "true"
+          claim.name: groups
+      - name: aud-orders-api
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        config:
+          included.client.audience: orders-api
+          access.token.claim: "true"
+      - name: aud-inventory-api
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        config:
+          included.client.audience: inventory-api
+          access.token.claim: "true"

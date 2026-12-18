@@ -1,0 +1,70 @@
+---
+# Grafana Alloy replaces Promtail (EOL) and node_exporter in one agent:
+# host metrics + log shipping + log-derived security metrics.
+- name: Grafana package repository
+  ansible.builtin.yum_repository:
+    name: grafana
+    description: Grafana stable
+    baseurl: https://rpm.grafana.com
+    gpgcheck: true
+    gpgkey: https://rpm.grafana.com/gpg.key
+    repo_gpgcheck: true
+    sslverify: true
+    enabled: true
+
+- name: Install Alloy
+  ansible.builtin.dnf:
+    name: alloy
+    state: present
+
+- name: Alloy configuration
+  ansible.builtin.template:
+    src: config.alloy.j2
+    dest: "{{ alloy_config_path }}"
+    owner: root
+    group: alloy
+    mode: "0640"
+  notify: Restart alloy
+
+- name: Alloy systemd drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/alloy.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Let Alloy read audit.log, radius.log and the 389-ds access log (read-only capability)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/alloy.service.d/10-read-logs.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible
+      [Service]
+      AmbientCapabilities=CAP_DAC_READ_SEARCH
+      CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+      NoNewPrivileges=true
+      ProtectSystem=strict
+      ProtectHome=true
+      ReadWritePaths=/var/lib/alloy
+      Environment=TELEMETRY_PASSWORD_FILE=/etc/alloy/telemetry.password
+  notify: Restart alloy
+
+- name: Telemetry push credential
+  ansible.builtin.copy:
+    dest: /etc/alloy/telemetry.password
+    content: "{{ telemetry_basic_auth_password }}"
+    owner: root
+    group: alloy
+    mode: "0640"
+  no_log: true
+  notify: Restart alloy
+
+- name: Enable Alloy
+  ansible.builtin.systemd_service:
+    name: alloy
+    enabled: true
+    state: started
+    daemon_reload: true

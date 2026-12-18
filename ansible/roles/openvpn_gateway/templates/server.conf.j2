@@ -1,0 +1,50 @@
+# {{ ansible_managed }}
+port {{ openvpn_port }}
+proto {{ openvpn_proto }}
+dev tun0
+topology subnet
+
+# --- TLS: server cert from the FreeIPA CA, modern ciphers only -------------
+ca {{ openvpn_ca }}
+cert {{ openvpn_cert }}
+key {{ openvpn_key }}
+dh none
+tls-groups X25519:secp384r1
+tls-version-min 1.2
+tls-crypt /etc/openvpn/server/tc.key
+data-ciphers AES-256-GCM:CHACHA20-POLY1305
+auth SHA256
+
+# --- Authentication: username + password(+OTP) via PAM -> RADIUS -> LDAP ----
+plugin /usr/lib64/openvpn/plugins/openvpn-plugin-auth-pam.so openvpn
+{% if openvpn_require_client_cert %}
+verify-client-cert require
+{% else %}
+verify-client-cert none
+username-as-common-name
+{% endif %}
+auth-gen-token {{ openvpn_auth_token_lifetime }}
+
+# --- Addressing ------------------------------------------------------------
+server {{ openvpn_network }} {{ openvpn_netmask }}
+{% for r in openvpn_push_routes %}
+push "route {{ r.network }} {{ r.netmask }}"
+{% endfor %}
+push "dhcp-option DNS {{ ipa_server_ip }}"
+push "dhcp-option DOMAIN {{ ipa_domain }}"
+# No full-tunnel: only corporate routes go through the VPN.
+
+# --- Hardening ---------------------------------------------------------------
+user openvpn
+group openvpn
+persist-key
+persist-tun
+keepalive 10 60
+max-clients 200
+explicit-exit-notify 1
+
+# --- Observability -----------------------------------------------------------
+status /run/openvpn-server/status-server.log 30
+status-version 3
+verb 3
+mute 20

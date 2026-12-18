@@ -1,0 +1,42 @@
+---
+- name: Install libreswan
+  ansible.builtin.dnf:
+    name: libreswan
+    state: present
+
+- name: Initialise NSS database
+  ansible.builtin.command: ipsec initnss
+  args:
+    creates: /var/lib/ipsec/nss/cert9.db
+
+- name: IPsec connections to AWS
+  ansible.builtin.template:
+    src: aws.conf.j2
+    dest: /etc/ipsec.d/aws.conf
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart ipsec
+
+- name: IPsec pre-shared keys
+  ansible.builtin.template:
+    src: aws.secrets.j2
+    dest: /etc/ipsec.d/aws.secrets
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart ipsec
+  no_log: true
+
+- name: Allow IKE / NAT-T / ESP
+  ansible.posix.firewalld:
+    service: ipsec
+    permanent: true
+    immediate: true
+    state: enabled
+
+- name: Enable ipsec
+  ansible.builtin.systemd_service:
+    name: ipsec
+    enabled: true
+    state: started

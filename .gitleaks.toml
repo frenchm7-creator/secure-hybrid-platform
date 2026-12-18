@@ -1,0 +1,15 @@
+title = "secure-hybrid-platform"
+
+[extend]
+useDefault = true
+
+# Throwaway credentials for the local VM lab and the k3d demo realm. They are
+# documented as lab-only and never used outside a laptop.
+[allowlist]
+description = "Documented lab/demo-only credentials"
+paths = [
+  '''lab/lab-secrets\.yml''',
+  '''kubernetes/overlays/local/realm-local\.yaml''',
+  '''scripts/smoke-test\.sh''',
+  '''scripts/demo-.*\.sh''',
+]

@@ -1,0 +1,18 @@
+---
+# Values come from `terraform output` (see docs/runbook.md).
+s2s_onprem_public_ip: 203.0.113.10
+s2s_onprem_subnets:
+  - "{{ onprem_lan_cidr }}"
+  - "{{ openvpn_network }}/24"
+s2s_cloud_subnet: "{{ cloud_vpc_cidr }}"
+s2s_tunnels:
+  - name: aws-tunnel1
+    remote: 198.51.100.1
+    psk: "{{ vault_aws_tunnel1_psk }}"
+    auto: start
+  - name: aws-tunnel2
+    remote: 198.51.100.2
+    psk: "{{ vault_aws_tunnel2_psk }}"
+    # Standby: policy-based tunnels with identical selectors cannot both be up.
+    # Flip to `start` (and tunnel1 to `add`) to fail over, or move to VTI + BGP.
+    auto: add

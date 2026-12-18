@@ -1,0 +1,136 @@
+---
+- name: Enable EPEL (pam_radius lives there)
+  ansible.builtin.dnf:
+    name: "https://dl.fedoraproject.org/pub/epel/epel-release-latest-{{ ansible_facts['distribution_major_version'] }}.noarch.rpm"
+    state: present
+    disable_gpg_check: false
+
+- name: Install OpenVPN and pam_radius
+  ansible.builtin.dnf:
+    name:
+      - openvpn
+      - pam_radius
+      - certmonger
+    state: present
+
+- name: Enable IP forwarding
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_forward
+    value: "1"
+    sysctl_file: /etc/sysctl.d/91-vpn.conf
+    reload: true
+
+# The host must already be enrolled (sssd_client play) before IPA will accept
+# a service principal for it, so this runs here and not in freeipa_server.
+- name: Create the openvpn/<fqdn> service principal in FreeIPA
+  freeipa.ansible_freeipa.ipaservice:
+    ipaadmin_password: "{{ vault_ipa_admin_password }}"
+    name: "openvpn/{{ ansible_facts['fqdn'] }}"
+    state: present
+  delegate_to: "{{ groups['idm_servers'][0] }}"
+
+- name: Request server certificate from the FreeIPA CA (auto-renewed by certmonger)
+  ansible.builtin.command: >-
+    ipa-getcert request -w
+    -f {{ openvpn_cert }}
+    -k {{ openvpn_key }}
+    -K openvpn/{{ ansible_facts['fqdn'] }}
+    -D {{ ansible_facts['fqdn'] }}
+    -N CN={{ ansible_facts['fqdn'] }}
+    -C "systemctl restart openvpn-server@server"
+  args:
+    creates: "{{ openvpn_cert }}"
+
+- name: Generate tls-crypt key
+  ansible.builtin.command: openvpn --genkey secret /etc/openvpn/server/tc.key
+  args:
+    creates: /etc/openvpn/server/tc.key
+
+- name: Protect tls-crypt key
+  ansible.builtin.file:
+    path: /etc/openvpn/server/tc.key
+    owner: root
+    group: openvpn
+    mode: "0640"
+
+- name: Configure pam_radius client
+  ansible.builtin.copy:
+    dest: /etc/pam_radius_auth.conf
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      # server[:port]   shared_secret   timeout(s)
+      127.0.0.1:1812    {{ openvpn_radius_secret }}    5
+  no_log: true
+
+- name: PAM stack for OpenVPN -> RADIUS
+  ansible.builtin.copy:
+    dest: /etc/pam.d/openvpn
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible. OpenVPN -> pam_radius -> FreeRADIUS -> FreeIPA LDAP
+      auth     required  pam_radius_auth.so conf=/etc/pam_radius_auth.conf
+      account  required  pam_permit.so
+
+- name: OpenVPN server config
+  ansible.builtin.template:
+    src: server.conf.j2
+    dest: /etc/openvpn/server/server.conf
+    owner: root
+    group: openvpn
+    mode: "0640"
+  notify: Restart openvpn
+
+- name: SELinux booleans for RADIUS auth from OpenVPN
+  ansible.posix.seboolean:
+    name: "{{ item }}"
+    state: true
+    persistent: true
+  loop:
+    - authlogin_radius
+    - openvpn_can_network_connect
+
+- name: Define firewalld zone for tunnel clients
+  ansible.builtin.template:
+    src: firewalld-zone-vpn.xml.j2
+    dest: /etc/firewalld/zones/vpn.xml
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload firewalld
+
+- name: Define firewalld policy - least-privilege egress for VPN clients
+  ansible.builtin.template:
+    src: firewalld-policy-vpn-egress.xml.j2
+    dest: /etc/firewalld/policies/vpn-egress.xml
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload firewalld
+
+- name: Put the LAN interface in the egress zone
+  ansible.posix.firewalld:
+    zone: "{{ openvpn_egress_zone }}"
+    interface: "{{ lan_interface }}"
+    permanent: true
+    immediate: true
+    state: enabled
+  when: lan_interface is defined
+
+- name: Allow OpenVPN on the listening zones
+  ansible.posix.firewalld:
+    port: "{{ openvpn_port }}/{{ openvpn_proto }}"
+    zone: "{{ item }}"
+    permanent: true
+    immediate: true
+    state: enabled
+  loop: "{{ openvpn_listen_zones }}"
+
+- name: Enable OpenVPN
+  ansible.builtin.systemd_service:
+    name: openvpn-server@server
+    enabled: true
+    state: started

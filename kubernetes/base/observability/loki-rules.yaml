@@ -1,0 +1,46 @@
+---
+# Loki ruler: alerts that need the log line (per-user detail), evaluated in Loki
+# and sent to Alertmanager. Mounted into Loki at /etc/loki/rules/fake/.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-security-rules
+  namespace: observability
+data:
+  security.yaml: |
+    groups:
+      - name: vpn-bruteforce
+        rules:
+          - alert: VpnUserBruteForce
+            expr: |
+              sum by (user) (
+                count_over_time(
+                  {job="freeradius"} |~ "Login incorrect" | regexp "\\[(?P<user>[^\\]/]+)" [10m]
+                )
+              ) > 5
+            for: 1m
+            labels:
+              severity: warning
+              team: security
+            annotations:
+              summary: "More than 5 failed VPN logins for {{ $labels.user }} in 10 minutes"
+              description: "Check whether the account is locked in FreeIPA (ipa user-status {{ $labels.user }})."
+      - name: privileged-activity
+        rules:
+          - alert: SudoByNonSRE
+            expr: |
+              sum by (host) (count_over_time({job="journal", unit=~"sudo.*|"} |~ "NOT in sudoers|authentication failure" [15m])) > 0
+            labels:
+              severity: warning
+              team: security
+            annotations:
+              summary: "Failed sudo attempts on {{ $labels.host }}"
+          - alert: AuditConfigChanged
+            expr: |
+              sum by (host) (count_over_time({job="auditd"} |~ "key=\"(MAC-policy|identity|sshd|radius-config|vpn-config)\"" [5m])) > 0
+            labels:
+              severity: info
+              team: security
+            annotations:
+              summary: "Security-relevant configuration changed on {{ $labels.host }}"
+              description: "Expected during Ansible runs; investigate if outside a change window."

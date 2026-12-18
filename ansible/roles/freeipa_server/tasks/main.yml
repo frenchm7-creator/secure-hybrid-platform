@@ -1,0 +1,116 @@
+---
+- name: Install FreeIPA server packages
+  ansible.builtin.dnf:
+    name:
+      - ipa-server
+      - ipa-server-dns
+      - openldap-clients
+    state: present
+
+- name: Open FreeIPA ports
+  ansible.posix.firewalld:
+    service: "{{ item }}"
+    permanent: true
+    immediate: true
+    state: enabled
+  loop:
+    - freeipa-4
+    - dns
+
+- name: Install FreeIPA server (unattended)
+  ansible.builtin.command: >-
+    ipa-server-install --unattended
+    --realm {{ ipa_realm }}
+    --domain {{ ipa_domain }}
+    --hostname {{ ipa_server_fqdn }}
+    --ds-password {{ ipa_ds_password }}
+    --admin-password {{ ipa_admin_password }}
+    {{ '--setup-dns --auto-forwarders --auto-reverse' if ipa_setup_dns else '' }}
+    --no-host-dns
+  args:
+    creates: /etc/ipa/default.conf
+  no_log: true
+
+- name: Create access-control groups
+  freeipa.ansible_freeipa.ipagroup:
+    ipaadmin_password: "{{ ipa_admin_password }}"
+    name: "{{ item.name }}"
+    description: "{{ item.description }}"
+    state: present
+  loop: "{{ ipa_groups }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Render LDIF for read-only LDAP service accounts
+  ansible.builtin.template:
+    src: sysaccount.ldif.j2
+    dest: "/root/sysaccount-{{ item.uid }}.ldif"
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ ipa_sysaccounts }}"
+  loop_control:
+    label: "{{ item.uid }}"
+  no_log: true
+
+- name: Check which service accounts exist
+  ansible.builtin.command: >-
+    ldapsearch -LLL -Y EXTERNAL -H ldapi://%2Frun%2Fslapd-{{ ipa_realm | replace('.', '-') }}.socket
+    -b "uid={{ item.uid }},cn=sysaccounts,cn=etc,{{ ipa_base_dn }}" -s base dn
+  register: sysaccount_check
+  failed_when: sysaccount_check.rc not in [0, 32]
+  changed_when: false
+  loop: "{{ ipa_sysaccounts }}"
+  loop_control:
+    label: "{{ item.uid }}"
+
+- name: Create service accounts (cn=sysaccounts) for FreeRADIUS and Keycloak
+  ansible.builtin.command: >-
+    ldapadd -Y EXTERNAL -H ldapi://%2Frun%2Fslapd-{{ ipa_realm | replace('.', '-') }}.socket
+    -f /root/sysaccount-{{ item.item.uid }}.ldif
+  when: item.rc == 32
+  changed_when: true
+  loop: "{{ sysaccount_check.results }}"
+  loop_control:
+    label: "{{ item.item.uid }}"
+
+- name: Remove rendered LDIFs (contain passwords)
+  ansible.builtin.file:
+    path: "/root/sysaccount-{{ item.uid }}.ldif"
+    state: absent
+  loop: "{{ ipa_sysaccounts }}"
+  loop_control:
+    label: "{{ item.uid }}"
+
+- name: Group-based HBAC rules
+  freeipa.ansible_freeipa.ipahbacrule:
+    ipaadmin_password: "{{ ipa_admin_password }}"
+    name: "{{ item.name }}"
+    description: "{{ item.description }}"
+    group: "{{ item.group }}"
+    hostcategory: "{{ item.hostcategory }}"
+    servicecategory: "{{ item.servicecategory }}"
+    state: present
+  loop: "{{ ipa_hbac_rules }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Disable the default allow_all HBAC rule
+  freeipa.ansible_freeipa.ipahbacrule:
+    ipaadmin_password: "{{ ipa_admin_password }}"
+    name: allow_all
+    state: disabled
+  when: ipa_disable_allow_all_hbac
+
+- name: Group-based sudo rules
+  freeipa.ansible_freeipa.ipasudorule:
+    ipaadmin_password: "{{ ipa_admin_password }}"
+    name: "{{ item.name }}"
+    description: "{{ item.description }}"
+    group: "{{ item.group }}"
+    hostcategory: "{{ item.hostcategory }}"
+    cmdcategory: "{{ item.cmdcategory }}"
+    state: present
+  loop: "{{ ipa_sudo_rules }}"
+  loop_control:
+    label: "{{ item.name }}"
