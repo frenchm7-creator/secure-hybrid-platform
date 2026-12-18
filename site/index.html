@@ -389,9 +389,10 @@
       <section id="demo" aria-labelledby="demo-h">
         <h2 id="demo-h">Demo</h2>
         <div class="video" id="video">
-          <p class="pending">The demo video will appear here.<small>About 10 minutes, with chapters below.</small></p>
+          <p class="pending">The demo video will appear here.</p>
         </div>
-        <ol class="chapters">
+        <p id="video-caption">Recorded on my own laptop: every platform component running, then the end-to-end check passing all seven tests (login enforced, group-based permissions, Vault-issued database passwords, and network isolation).</p>
+        <ol class="chapters" id="chapters" hidden>
           <li><time>0:00</time>The problem</li>
           <li><time>0:30</time>Architecture walkthrough</li>
           <li><time>2:00</time>Everything as code, CI</li>
@@ -403,7 +404,7 @@
           <li><time>8:00</time>An outage and the error budget</li>
           <li><time>9:00</time>Trade-offs and next steps</li>
         </ol>
-        <p>Everything shown runs on one laptop. k3d stands in for EKS and two Rocky Linux VMs stand in for the on-premises hosts. Both use the same Kubernetes manifests and Ansible roles as the AWS deployment, whose Terraform is checked in CI.</p>
+        <p>The recording shows the cloud side running on one laptop, with k3d standing in for EKS and the same Kubernetes manifests the AWS deployment uses. The on-premises side (FreeIPA, FreeRADIUS, OpenVPN, hardening) is in the repository as Ansible roles plus a Vagrant lab, and the AWS Terraform is checked in CI; neither is part of this recording.</p>
       </section>
 
       <section id="why" aria-labelledby="why-h">
@@ -580,7 +581,8 @@ make lab-up lab-provision   <span class="c"># on-premises VMs with the real Ansi
   const SITE = {
     author: "Micah French",
     repo: "https://github.com/frenchm7-creator/secure-hybrid-platform",
-    youtubeId: ""          // e.g. "dQw4w9WgXcQ" from https://youtu.be/<id>
+    videoFile: "demo.mp4", // a video in this folder; plays directly on the page
+    youtubeId: ""          // or a YouTube id, e.g. "dQw4w9WgXcQ" (takes priority)
   };
   // -----------------------------------------------------------------------
 
@@ -596,7 +598,20 @@ make lab-up lab-provision   <span class="c"># on-premises VMs with the real Ansi
   });
   document.querySelectorAll("[data-site-href]").forEach(el => { el.href = links[el.dataset.siteHref]; });
 
+  if (!SITE.youtubeId && SITE.videoFile) {
+    const box = document.getElementById("video");
+    box.innerHTML = "";
+    const v = document.createElement("video");
+    v.src = SITE.videoFile;
+    v.controls = true;
+    v.preload = "metadata";
+    v.playsInline = true;
+    v.setAttribute("aria-label", "Demo: platform running and end-to-end checks passing");
+    v.style.cssText = "position:absolute;inset:0;width:100%;height:100%;background:#16202A";
+    box.appendChild(v);
+  }
   if (SITE.youtubeId) {
+    document.getElementById("chapters").hidden = false;
     const box = document.getElementById("video");
     box.innerHTML = "";
     const f = document.createElement("iframe");

@@ -1,6 +1,6 @@
 # Secure Hybrid Platform
 
-**[Project site](https://frenchm7-creator.github.io/secure-hybrid-platform/)** · **[Demo video](https://youtu.be/YOUR-VIDEO-ID)** · **[Design decisions](docs/decisions.md)**
+**[Project site](https://frenchm7-creator.github.io/secure-hybrid-platform/)** · **[Demo video](https://frenchm7-creator.github.io/secure-hybrid-platform/#demo)** ([file](site/demo.mp4)) · **[Design decisions](docs/decisions.md)**
 
 A zero-trust hybrid platform with one LDAP identity everywhere. An engineer's FreeIPA account controls their **VPN login** (RADIUS), **SSH** (sssd + HBAC), **kubectl** (OIDC), **Grafana**, **Vault** and the **application API**. Group membership in the directory is the only thing that grants access.
 
